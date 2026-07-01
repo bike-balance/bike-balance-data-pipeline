@@ -7,10 +7,12 @@
 
 ## 현재 단계
 
-현재는 1단계 최소 프로젝트 골격 생성 단계입니다.
+현재는 2단계 환경변수 설정 골격 생성 단계입니다.
 
 아직 API 수집, DB 연결, Docker Compose, Airflow DAG는 구현하지 않았습니다.
-이번 단계에서는 Python 패키지 구조와 실행 진입점만 준비합니다.
+이번 단계에서는 `.env.example`과 `src/config/settings.py`를 추가해 실행 설정을 코드와 분리했습니다.
+
+Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
 ## Python 버전
 
@@ -37,6 +39,18 @@ python -m src.main
 ```text
 Bike Balance data pipeline initialized.
 ```
+
+## 환경변수 설정
+
+실제 실행용 `.env` 파일은 Git에 올리지 않습니다.
+처음 실행할 때는 예시 파일을 복사해서 사용합니다.
+
+```powershell
+Copy-Item .env.example .env
+```
+
+`.env` 파일의 `SEOUL_BIKE_API_KEY`에는 실제 서울시 Open API 인증키를 넣습니다.
+실제 API KEY, DB 계정, DB 비밀번호는 코드에 직접 작성하지 않습니다.
 
 ## 향후 개발 단계
 

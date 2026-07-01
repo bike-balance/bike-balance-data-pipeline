@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+from dotenv import load_dotenv
+
+
+@dataclass(frozen=True)
+class Settings:
+    seoul_bike_api_key: str
+    seoul_bike_api_base_url: str
+    db_host: str
+    db_port: int
+    db_name: str
+    db_user: str
+    db_password: str
+    collect_start_index: int
+    collect_end_index: int
+
+
+def get_settings() -> Settings:
+    load_dotenv()
+
+    return Settings(
+        seoul_bike_api_key=os.getenv("SEOUL_BIKE_API_KEY", ""),
+        seoul_bike_api_base_url=os.getenv(
+            "SEOUL_BIKE_API_BASE_URL",
+            "http://openapi.seoul.go.kr:8088",
+        ),
+        db_host=os.getenv("DB_HOST", "localhost"),
+        db_port=_get_int_env("DB_PORT", 5432),
+        db_name=os.getenv("DB_NAME", "bike_balance"),
+        db_user=os.getenv("DB_USER", "bike_user"),
+        db_password=os.getenv("DB_PASSWORD", "bike_password"),
+        collect_start_index=_get_int_env("COLLECT_START_INDEX", 1),
+        collect_end_index=_get_int_env("COLLECT_END_INDEX", 1000),
+    )
+
+
+def _get_int_env(name: str, default: int) -> int:
+    value = os.getenv(name)
+    if value is None or value.strip() == "":
+        return default
+
+    try:
+        return int(value)
+    except ValueError as exc:
+        raise ValueError(f"{name} 환경변수는 정수여야 합니다. 현재 값: {value}") from exc
