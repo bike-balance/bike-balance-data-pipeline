@@ -40,16 +40,20 @@ spring.datasource.driver-class-name=org.postgresql.Driver
 | `mart` | 백엔드/분석에서 조회하기 좋은 가공 테이블 영역 |
 | `prediction` | 예측 결과와 재배치 추천 결과 저장 |
 
-현재 초기 연동 단계에서는 `raw.bike_station_status`를 기준으로 공유합니다. 추후 백엔드 조회용 테이블은 `mart` 또는 `prediction` 스키마로 분리할 수 있습니다.
+현재 초기 적재 확인은 `raw.bike_station_status`를 기준으로 할 수 있습니다.
+백엔드 조회용 목표 테이블은 `mart.latest_station_status`입니다.
+단, mart 갱신 로직 구현 전까지는 raw 테이블로 임시 확인합니다.
 
 ## 현재 공유 테이블
 
 | 항목 | 값 |
 | --- | --- |
-| Schema | `raw` |
-| Table | `bike_station_status` |
-| Full table name | `raw.bike_station_status` |
-| 의미 | 마지막 수집 실행 시점 기준 따릉이 대여소 상태 스냅샷 |
+| Schema | `mart` |
+| Table | `latest_station_status` |
+| Full table name | `mart.latest_station_status` |
+| 의미 | 대여소별 마지막 수집 시점 기준 최신 상태 |
+
+참고: raw 적재 검증이나 원본 추적이 필요하면 `raw.bike_station_status`를 확인합니다.
 
 ## 컬럼 계약
 
@@ -57,7 +61,6 @@ spring.datasource.driver-class-name=org.postgresql.Driver
 
 | 컬럼명 | 타입 | 설명 | 백엔드 사용 여부 |
 | --- | --- | --- | --- |
-| `id` | `BIGSERIAL` | 적재 row 식별자 | 선택 |
 | `collected_at` | `TIMESTAMP` | 데이터 수집 실행 시각 | 필수 |
 | `station_id` | `VARCHAR(50)` | 따릉이 대여소 ID | 필수 |
 | `station_name` | `VARCHAR(200)` | 따릉이 대여소 이름 | 필수 |
@@ -66,7 +69,7 @@ spring.datasource.driver-class-name=org.postgresql.Driver
 | `rack_rate` | `NUMERIC(5,2)` | 거치율 또는 공유 비율 | 필수 |
 | `latitude` | `DOUBLE PRECISION` | 대여소 위도 | 필수 |
 | `longitude` | `DOUBLE PRECISION` | 대여소 경도 | 필수 |
-| `created_at` | `TIMESTAMP` | DB insert 시각 | 선택 |
+| `updated_at` | `TIMESTAMP` | mart 테이블 갱신 시각 | 선택 |
 
 백엔드에서 우선 사용하면 좋은 핵심 컬럼:
 
@@ -83,7 +86,7 @@ collected_at
 
 ## 샘플 조회 쿼리
 
-특정 수집 시점의 전체 대여소 최신 상태 조회:
+전체 대여소 최신 상태 조회:
 
 ```sql
 SELECT
@@ -95,11 +98,7 @@ SELECT
     latitude,
     longitude,
     collected_at
-FROM raw.bike_station_status
-WHERE collected_at = (
-    SELECT MAX(collected_at)
-    FROM raw.bike_station_status
-)
+FROM mart.latest_station_status
 ORDER BY station_id;
 ```
 
@@ -115,13 +114,11 @@ SELECT
     latitude,
     longitude,
     collected_at
-FROM raw.bike_station_status
-WHERE station_id = 'ST-10'
-ORDER BY collected_at DESC
-LIMIT 10;
+FROM mart.latest_station_status
+WHERE station_id = 'ST-10';
 ```
 
-백엔드 API에서 지도 마커용으로 사용할 수 있는 최소 컬럼:
+raw 기준 임시 지도 마커용 최소 컬럼:
 
 ```sql
 SELECT
@@ -138,6 +135,19 @@ WHERE collected_at = (
 );
 ```
 
+mart 기준 지도 마커용 최소 컬럼:
+
+```sql
+SELECT
+    station_id,
+    station_name,
+    parking_bike_count,
+    rack_count,
+    latitude,
+    longitude
+FROM mart.latest_station_status;
+```
+
 ## 백엔드에 전달할 요약 메시지
 
 ```text
@@ -146,7 +156,8 @@ WHERE collected_at = (
 - JDBC URL: jdbc:postgresql://localhost:5432/bike_balance
 - username: bike_user
 - password: bike_password
-- 현재 공유 테이블: raw.bike_station_status
+- 백엔드 조회용 테이블: mart.latest_station_status
+- 원본 확인용 테이블: raw.bike_station_status
 
 우선 백엔드에서 사용할 컬럼은 아래 8개입니다.
 

@@ -97,6 +97,37 @@ CREATE INDEX IF NOT EXISTS idx_bike_station_status_cleaned_is_valid
     ON staging.bike_station_status_cleaned (is_valid);
 ```
 
+## mart.latest_station_status
+
+백엔드 지도 API와 분석 대시보드가 바로 조회할 수 있는 최신 대여소 상태 테이블입니다.
+
+이 테이블은 대여소마다 최신 상태 1건만 유지하는 조회용 테이블입니다. 원본 추적이 필요할 때는 `source_staging_id`로 staging 데이터를 확인합니다.
+
+```sql
+CREATE TABLE IF NOT EXISTS mart.latest_station_status (
+    station_id VARCHAR(50) PRIMARY KEY,
+    station_name VARCHAR(200),
+    parking_bike_count INTEGER CHECK (parking_bike_count IS NULL OR parking_bike_count >= 0),
+    rack_count INTEGER CHECK (rack_count IS NULL OR rack_count >= 0),
+    rack_rate NUMERIC(5, 2) CHECK (rack_rate IS NULL OR rack_rate >= 0),
+    latitude DOUBLE PRECISION CHECK (latitude IS NULL OR latitude BETWEEN -90 AND 90),
+    longitude DOUBLE PRECISION CHECK (longitude IS NULL OR longitude BETWEEN -180 AND 180),
+    collected_at TIMESTAMP NOT NULL,
+    source_staging_id BIGINT REFERENCES staging.bike_station_status_cleaned (id),
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+권장 인덱스:
+
+```sql
+CREATE INDEX IF NOT EXISTS idx_latest_station_status_collected_at
+    ON mart.latest_station_status (collected_at);
+
+CREATE INDEX IF NOT EXISTS idx_latest_station_status_parking_bike_count
+    ON mart.latest_station_status (parking_bike_count);
+```
+
 ## 컬럼 계약
 
 아래 컬럼은 백엔드/분석과 공유되는 계약이므로 협의 없이 이름을 변경하지 않습니다.

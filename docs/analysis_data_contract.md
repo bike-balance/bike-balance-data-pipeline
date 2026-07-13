@@ -4,6 +4,7 @@
 
 현재 단계에서는 raw 수집 구조만 준비되어 있으므로, 분석에서는 `raw.bike_station_status`를 임시로 확인할 수 있습니다. 다만 실제 분석/대시보드 기준 테이블은 추후 `mart` 스키마에 별도로 만들 예정입니다.
 staging 단계에서는 `staging.bike_station_status_cleaned`를 통해 raw보다 정제 기준이 반영된 중간 데이터를 확인할 수 있습니다.
+백엔드/대시보드용 최신 상태는 `mart.latest_station_status`를 기준으로 조회합니다.
 
 ## 현재 분석 가능 데이터
 
@@ -11,6 +12,7 @@ staging 단계에서는 `staging.bike_station_status_cleaned`를 통해 raw보�
 | --- | --- |
 | 현재 공유 테이블 | `raw.bike_station_status` |
 | 정제 중간 테이블 | `staging.bike_station_status_cleaned` |
+| 최신 상태 mart | `mart.latest_station_status` |
 | 데이터 의미 | 수집 실행 시점 기준 대여소 상태 스냅샷 |
 | 수집 주기 목표 | 추후 Airflow 기준 10분 주기 |
 | 시간 기준 컬럼 | `collected_at` |
@@ -36,6 +38,7 @@ staging 단계에서는 `staging.bike_station_status_cleaned`를 통해 raw보�
 - `raw` 데이터는 외부 API 응답을 적재한 원천에 가까운 데이터입니다.
 - 중복, 결측, 이상치는 `staging` 또는 `mart` 단계에서 정제합니다.
 - `staging.bike_station_status_cleaned`는 raw 데이터를 분석/mart로 넘기기 전 점검하는 중간 테이블입니다.
+- `mart.latest_station_status`는 대여소별 최신 상태만 담는 조회용 테이블입니다.
 - `현재 상태`는 초 단위 실시간이 아니라 마지막 수집 시점 기준 최신 상태입니다.
 - 시계열 분석 시 `station_id`, `collected_at` 조합을 기준으로 봅니다.
 - 지도 시각화는 `latitude`, `longitude`를 사용합니다.
@@ -88,13 +91,29 @@ ORDER BY parking_bike_count ASC
 LIMIT 20;
 ```
 
-## 향후 Mart 후보
+mart 기준 최신 자전거 부족 후보:
 
-추후 분석 쪽과 협의하여 아래 mart 테이블을 만들 수 있습니다.
+```sql
+SELECT
+    station_id,
+    station_name,
+    parking_bike_count,
+    rack_count,
+    rack_rate,
+    latitude,
+    longitude,
+    collected_at
+FROM mart.latest_station_status
+ORDER BY parking_bike_count ASC
+LIMIT 20;
+```
+
+## 추가 Mart 후보
+
+추후 분석 쪽과 협의하여 아래 mart 테이블을 추가로 만들 수 있습니다.
 
 | 후보 테이블 | 목적 |
 | --- | --- |
-| `mart.latest_station_status` | 백엔드/지도용 최신 대여소 상태 |
 | `mart.station_status_hourly` | 시간대별 대여소 상태 집계 |
 | `mart.station_availability_daily` | 일별 대여 가능 자전거 수 통계 |
 | `prediction.station_demand_forecast` | 대여소별 예측 결과 |
