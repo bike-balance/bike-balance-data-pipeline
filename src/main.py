@@ -1,5 +1,8 @@
+from datetime import datetime
+
 from src.collectors.bike_status_collector import fetch_bike_status_rows
 from src.config.settings import get_settings
+from src.transforms.bike_status_transformer import transform_bike_status_rows
 
 
 def main() -> None:
@@ -12,6 +15,12 @@ def main() -> None:
         end_index=settings.collect_end_index,
     )
     print(f"Collected rows: {len(rows)}")
+
+    transformed_rows = transform_bike_status_rows(
+        api_rows=rows,
+        collected_at=datetime.now(),
+    )
+    print(f"Transformed rows: {len(transformed_rows)}")
 
 
 if __name__ == "__main__":

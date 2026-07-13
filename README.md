@@ -7,10 +7,10 @@
 
 ## 현재 단계
 
-현재는 3단계 서울시 따릉이 API 수집기 생성 단계입니다.
+현재는 4단계 API 응답 데이터 변환 단계입니다.
 
 아직 DB 연결, Docker Compose, Airflow DAG는 구현하지 않았습니다.
-이번 단계에서는 `.env`의 서울시 Open API 인증키를 사용해 대여소 상태 데이터를 수집하고, 수집 건수만 출력합니다.
+이번 단계에서는 서울시 API 응답 필드를 프로젝트 계약 컬럼명으로 변환하고, 변환 건수만 출력합니다.
 
 Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
@@ -39,6 +39,7 @@ python -m src.main
 ```text
 Bike Balance data pipeline initialized.
 Collected rows: 1000
+Transformed rows: 1000
 ```
 
 ## 환경변수 설정
@@ -55,9 +56,8 @@ Copy-Item .env.example .env
 
 ## 향후 개발 단계
 
-1. API 응답 데이터를 적재용 컬럼 구조로 변환
-2. PostgreSQL 연결 및 raw 테이블 적재 구현
-3. Docker Compose 기반 PostgreSQL 실행 환경 구성
-4. SQL schema와 raw 테이블 생성 스크립트 작성
-5. Airflow DAG 초안 작성
-6. staging, mart, prediction 영역으로 확장
+1. PostgreSQL 연결 및 raw 테이블 적재 구현
+2. Docker Compose 기반 PostgreSQL 실행 환경 구성
+3. SQL schema와 raw 테이블 생성 스크립트 작성
+4. Airflow DAG 초안 작성
+5. staging, mart, prediction 영역으로 확장
