@@ -1,0 +1,97 @@
+# Analysis Data Contract
+
+이 문서는 분석 오가니제이션과 공유할 따릉이 데이터 계약 초안입니다.
+
+현재 단계에서는 raw 수집 구조만 준비되어 있으므로, 분석에서는 `raw.bike_station_status`를 임시로 확인할 수 있습니다. 다만 실제 분석/대시보드 기준 테이블은 추후 `mart` 스키마에 별도로 만들 예정입니다.
+
+## 현재 분석 가능 데이터
+
+| 항목 | 값 |
+| --- | --- |
+| 현재 공유 테이블 | `raw.bike_station_status` |
+| 데이터 의미 | 수집 실행 시점 기준 대여소 상태 스냅샷 |
+| 수집 주기 목표 | 추후 Airflow 기준 10분 주기 |
+| 시간 기준 컬럼 | `collected_at` |
+| 대여소 기준 컬럼 | `station_id` |
+
+## 핵심 컬럼
+
+아래 컬럼명은 백엔드, 분석, 데이터 파이프라인 간 계약이므로 임의 변경하지 않습니다.
+
+| 컬럼명 | 설명 |
+| --- | --- |
+| `station_id` | 따릉이 대여소 ID |
+| `station_name` | 따릉이 대여소 이름 |
+| `parking_bike_count` | 현재 대여 가능한 자전거 수 |
+| `rack_count` | 거치대 총 개수 |
+| `rack_rate` | 거치율 또는 공유 비율 |
+| `latitude` | 대여소 위도 |
+| `longitude` | 대여소 경도 |
+| `collected_at` | 데이터 수집 실행 시각 |
+
+## 분석 시 주의사항
+
+- `raw` 데이터는 외부 API 응답을 적재한 원천에 가까운 데이터입니다.
+- 중복, 결측, 이상치는 `staging` 또는 `mart` 단계에서 정제할 예정입니다.
+- `현재 상태`는 초 단위 실시간이 아니라 마지막 수집 시점 기준 최신 상태입니다.
+- 시계열 분석 시 `station_id`, `collected_at` 조합을 기준으로 봅니다.
+- 지도 시각화는 `latitude`, `longitude`를 사용합니다.
+
+## 샘플 분석 쿼리
+
+수집 시점별 전체 자전거 수 추이:
+
+```sql
+SELECT
+    collected_at,
+    SUM(parking_bike_count) AS total_available_bikes,
+    COUNT(DISTINCT station_id) AS station_count
+FROM raw.bike_station_status
+GROUP BY collected_at
+ORDER BY collected_at;
+```
+
+대여소별 평균 대여 가능 자전거 수:
+
+```sql
+SELECT
+    station_id,
+    station_name,
+    AVG(parking_bike_count) AS avg_available_bikes,
+    AVG(rack_rate) AS avg_rack_rate
+FROM raw.bike_station_status
+GROUP BY station_id, station_name
+ORDER BY avg_available_bikes DESC;
+```
+
+최신 수집 시점 기준 자전거 부족 후보:
+
+```sql
+SELECT
+    station_id,
+    station_name,
+    parking_bike_count,
+    rack_count,
+    rack_rate,
+    latitude,
+    longitude,
+    collected_at
+FROM raw.bike_station_status
+WHERE collected_at = (
+    SELECT MAX(collected_at)
+    FROM raw.bike_station_status
+)
+ORDER BY parking_bike_count ASC
+LIMIT 20;
+```
+
+## 향후 Mart 후보
+
+추후 분석 쪽과 협의하여 아래 mart 테이블을 만들 수 있습니다.
+
+| 후보 테이블 | 목적 |
+| --- | --- |
+| `mart.latest_station_status` | 백엔드/지도용 최신 대여소 상태 |
+| `mart.station_status_hourly` | 시간대별 대여소 상태 집계 |
+| `mart.station_availability_daily` | 일별 대여 가능 자전거 수 통계 |
+| `prediction.station_demand_forecast` | 대여소별 예측 결과 |

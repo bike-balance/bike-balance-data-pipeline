@@ -1,0 +1,83 @@
+# DB Schema
+
+이 문서는 DB 오가니제이션과 공유할 따릉이 데이터 파이프라인의 스키마/테이블 정의 초안입니다.
+
+실제 운영 DB 비밀번호와 개인 `.env` 값은 이 문서에 작성하지 않습니다.
+
+## Database
+
+| 항목 | 값 |
+| --- | --- |
+| DBMS | PostgreSQL |
+| Database | `bike_balance` |
+| 로컬 Host | `localhost` |
+| 로컬 Port | `5432` |
+
+## Schema 역할
+
+| Schema | 역할 |
+| --- | --- |
+| `raw` | 외부 API에서 수집한 원천 데이터 |
+| `staging` | raw 데이터를 정제하는 중간 데이터 |
+| `mart` | 분석/백엔드 조회용 가공 데이터 |
+| `prediction` | 예측 결과 및 재배치 추천 결과 |
+
+## 초기 생성 SQL
+
+```sql
+CREATE SCHEMA IF NOT EXISTS raw;
+CREATE SCHEMA IF NOT EXISTS staging;
+CREATE SCHEMA IF NOT EXISTS mart;
+CREATE SCHEMA IF NOT EXISTS prediction;
+```
+
+## raw.bike_station_status
+
+수집 실행 시점 기준 따릉이 대여소 상태 스냅샷을 저장합니다.
+
+```sql
+CREATE TABLE IF NOT EXISTS raw.bike_station_status (
+    id BIGSERIAL PRIMARY KEY,
+    collected_at TIMESTAMP NOT NULL,
+    station_id VARCHAR(50),
+    station_name VARCHAR(200),
+    parking_bike_count INTEGER,
+    rack_count INTEGER,
+    rack_rate NUMERIC(5, 2),
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+권장 인덱스:
+
+```sql
+CREATE INDEX IF NOT EXISTS idx_bike_station_status_collected_at
+    ON raw.bike_station_status (collected_at);
+
+CREATE INDEX IF NOT EXISTS idx_bike_station_status_station_id
+    ON raw.bike_station_status (station_id);
+```
+
+## 컬럼 계약
+
+아래 컬럼은 백엔드/분석과 공유되는 계약이므로 협의 없이 이름을 변경하지 않습니다.
+
+```text
+station_id
+station_name
+parking_bike_count
+rack_count
+rack_rate
+latitude
+longitude
+collected_at
+```
+
+## 변경 원칙
+
+- 기존 컬럼 삭제는 백엔드/분석 영향도를 확인한 뒤 진행합니다.
+- 기존 컬럼 타입 변경은 마이그레이션 계획을 먼저 작성합니다.
+- 신규 컬럼 추가 시 `.env.example`, README, 관련 data contract 문서도 함께 확인합니다.
+- 백엔드가 직접 조회하는 테이블은 가능하면 `mart` 또는 `prediction` 스키마 기준으로 제공합니다.

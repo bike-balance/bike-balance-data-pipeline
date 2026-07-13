@@ -27,12 +27,27 @@
 * python-dotenv
 * Airflow 예정
 
+## 문서 역할 분리
+
+이 레포는 데이터 엔지니어링 파트를 혼자 관리하더라도, 백엔드/DB/분석 오가니제이션과 협업 가능한 형태로 문서를 분리한다.
+
+* `AGENTS.md`: Codex/Claude/Cursor 등 AI 도구와 함께 작업할 때 따르는 내부 작업 지침
+* `GIT_CONVENTIONS.md`: 여러 레포 또는 오가니제이션에 공유 가능한 Git 작업 규칙
+* `docs/backend_data_contract.md`: 백엔드에 전달할 DB 접속 정보, 테이블명, 컬럼 계약, 샘플 쿼리
+* `docs/analysis_data_contract.md`: 분석 쪽에 전달할 데이터 의미, 기준 컬럼, 샘플 분석 쿼리
+* `docs/db_schema.md`: DB 쪽과 맞출 스키마/테이블 정의
+
+외부 오가니제이션에는 필요한 `docs/` 문서만 전달한다. 이 레포의 내부 작업 지침인 `AGENTS.md` 전체를 공유 대상으로 삼지 않는다.
+
 ## Source of Truth
 
 아래 파일과 테이블 구조는 협의 없이 임의 변경하지 않는다.
 
 * SQL schema: `sql/`
 * 환경변수 예시: `.env.example`
+* 백엔드 공유 계약: `docs/backend_data_contract.md`
+* 분석 공유 계약: `docs/analysis_data_contract.md`
+* DB 스키마 문서: `docs/db_schema.md`
 * 데이터 수집 코드: `src/collectors/`
 * 데이터 변환 코드: `src/transforms/`
 * DB 적재 코드: `src/loaders/`
@@ -63,8 +78,14 @@ bike-balance-data-pipeline/
 │  └─ main.py
 ├─ sql/
 ├─ dags/
+├─ docs/
+│  ├─ backend_data_contract.md
+│  ├─ analysis_data_contract.md
+│  └─ db_schema.md
 ├─ docker-compose.yml
 ├─ .env.example
+├─ AGENTS.md
+├─ GIT_CONVENTIONS.md
 ├─ requirements.txt
 ├─ README.md
 └─ .gitignore
@@ -114,6 +135,8 @@ Airflow를 로컬 Windows 환경에 직접 설치하지 않는다.
 
 ## Git 작업 규칙
 
+상세 Git 컨벤션은 `GIT_CONVENTIONS.md`를 따른다.
+
 ### 금지
 
 ```bash
@@ -122,6 +145,8 @@ git add -A
 git push --force
 git commit --no-verify
 ```
+
+명시 승인 없이 `git push`를 임의 실행하지 않는다. 커밋까지만 진행하고 push는 사용자 확정 후에만 진행한다.
 
 작업한 파일만 명시적으로 add한다.
 
@@ -136,6 +161,7 @@ git add sql/001_create_schema.sql
 
 ```bash
 git status
+git log -1
 ```
 
 커밋 전에는 변경 파일이 의도한 범위인지 확인한다.
@@ -171,6 +197,19 @@ git log HEAD..origin/dev --oneline
 ```bash
 git merge origin/dev
 ```
+
+push 직전에도 dev 동기화 상태를 다시 확인한다.
+
+```bash
+git fetch origin
+git log HEAD..origin/dev --oneline
+```
+
+브랜치 기준은 다음과 같다.
+
+* `main`: 배포용. 직접 커밋을 지양한다.
+* `dev`: 개발 통합 브랜치.
+* feature 브랜치: `<type>/<description>` 형식으로 생성한다.
 
 ## 테스트/실행 명령어
 

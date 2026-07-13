@@ -1,0 +1,164 @@
+# Backend Data Contract
+
+이 문서는 백엔드 팀과 공유할 따릉이 데이터 파이프라인의 DB 접속 정보와 컬럼 계약을 정리한 문서입니다.
+
+실제 API KEY, 실제 DB 비밀번호, 개인 `.env` 파일 내용은 공유하지 않습니다. 아래 DB 정보는 로컬 개발 Docker PostgreSQL 기준입니다.
+
+## 로컬 개발 DB 접속 정보
+
+| 항목 | 값 |
+| --- | --- |
+| DBMS | PostgreSQL |
+| Host | `localhost` |
+| Port | `5432` |
+| Database | `bike_balance` |
+| Username | `bike_user` |
+| Password | `bike_password` |
+| JDBC URL | `jdbc:postgresql://localhost:5432/bike_balance` |
+
+Spring Boot 예시:
+
+```properties
+spring.datasource.url=jdbc:postgresql://localhost:5432/bike_balance
+spring.datasource.username=bike_user
+spring.datasource.password=bike_password
+spring.datasource.driver-class-name=org.postgresql.Driver
+```
+
+주의:
+
+- 위 비밀번호는 `.env.example`에 있는 로컬 개발용 예시값입니다.
+- 실제 서버/운영 DB 비밀번호는 별도 보안 채널로 공유해야 합니다.
+- `.env` 파일은 git에 올리지 않습니다.
+
+## 스키마 역할
+
+| Schema | 역할 |
+| --- | --- |
+| `raw` | 외부 API에서 수집한 원천 데이터를 저장 |
+| `staging` | raw 데이터를 정제하는 중간 영역 |
+| `mart` | 백엔드/분석에서 조회하기 좋은 가공 테이블 영역 |
+| `prediction` | 예측 결과와 재배치 추천 결과 저장 |
+
+현재 초기 연동 단계에서는 `raw.bike_station_status`를 기준으로 공유합니다. 추후 백엔드 조회용 테이블은 `mart` 또는 `prediction` 스키마로 분리할 수 있습니다.
+
+## 현재 공유 테이블
+
+| 항목 | 값 |
+| --- | --- |
+| Schema | `raw` |
+| Table | `bike_station_status` |
+| Full table name | `raw.bike_station_status` |
+| 의미 | 마지막 수집 실행 시점 기준 따릉이 대여소 상태 스냅샷 |
+
+## 컬럼 계약
+
+아래 컬럼명은 백엔드, 분석, 데이터 파이프라인 간 계약이므로 협의 없이 변경하지 않습니다.
+
+| 컬럼명 | 타입 | 설명 | 백엔드 사용 여부 |
+| --- | --- | --- | --- |
+| `id` | `BIGSERIAL` | 적재 row 식별자 | 선택 |
+| `collected_at` | `TIMESTAMP` | 데이터 수집 실행 시각 | 필수 |
+| `station_id` | `VARCHAR(50)` | 따릉이 대여소 ID | 필수 |
+| `station_name` | `VARCHAR(200)` | 따릉이 대여소 이름 | 필수 |
+| `parking_bike_count` | `INTEGER` | 현재 대여 가능한 자전거 수 | 필수 |
+| `rack_count` | `INTEGER` | 거치대 총 개수 | 필수 |
+| `rack_rate` | `NUMERIC(5,2)` | 거치율 또는 공유 비율 | 필수 |
+| `latitude` | `DOUBLE PRECISION` | 대여소 위도 | 필수 |
+| `longitude` | `DOUBLE PRECISION` | 대여소 경도 | 필수 |
+| `created_at` | `TIMESTAMP` | DB insert 시각 | 선택 |
+
+백엔드에서 우선 사용하면 좋은 핵심 컬럼:
+
+```text
+station_id
+station_name
+parking_bike_count
+rack_count
+rack_rate
+latitude
+longitude
+collected_at
+```
+
+## 샘플 조회 쿼리
+
+특정 수집 시점의 전체 대여소 최신 상태 조회:
+
+```sql
+SELECT
+    station_id,
+    station_name,
+    parking_bike_count,
+    rack_count,
+    rack_rate,
+    latitude,
+    longitude,
+    collected_at
+FROM raw.bike_station_status
+WHERE collected_at = (
+    SELECT MAX(collected_at)
+    FROM raw.bike_station_status
+)
+ORDER BY station_id;
+```
+
+특정 대여소의 최근 상태 조회:
+
+```sql
+SELECT
+    station_id,
+    station_name,
+    parking_bike_count,
+    rack_count,
+    rack_rate,
+    latitude,
+    longitude,
+    collected_at
+FROM raw.bike_station_status
+WHERE station_id = 'ST-10'
+ORDER BY collected_at DESC
+LIMIT 10;
+```
+
+백엔드 API에서 지도 마커용으로 사용할 수 있는 최소 컬럼:
+
+```sql
+SELECT
+    station_id,
+    station_name,
+    parking_bike_count,
+    rack_count,
+    latitude,
+    longitude
+FROM raw.bike_station_status
+WHERE collected_at = (
+    SELECT MAX(collected_at)
+    FROM raw.bike_station_status
+);
+```
+
+## 백엔드에 전달할 요약 메시지
+
+```text
+로컬 개발 DB는 PostgreSQL이고 접속 정보는 아래와 같습니다.
+
+- JDBC URL: jdbc:postgresql://localhost:5432/bike_balance
+- username: bike_user
+- password: bike_password
+- 현재 공유 테이블: raw.bike_station_status
+
+우선 백엔드에서 사용할 컬럼은 아래 8개입니다.
+
+- station_id
+- station_name
+- parking_bike_count
+- rack_count
+- rack_rate
+- latitude
+- longitude
+- collected_at
+
+이 컬럼명은 데이터 파이프라인/백엔드/분석 간 계약이라 임의 변경하지 않는 방향입니다.
+실제 운영 DB 비밀번호나 API KEY는 문서/깃에 올리지 않고 별도 보안 채널로 공유해야 합니다.
+```
