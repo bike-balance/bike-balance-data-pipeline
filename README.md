@@ -7,10 +7,10 @@
 
 ## 현재 단계
 
-현재는 4단계 API 응답 데이터 변환 단계입니다.
+현재는 5단계 DB 스키마 SQL 작성 단계입니다.
 
 아직 DB 연결, Docker Compose, Airflow DAG는 구현하지 않았습니다.
-이번 단계에서는 서울시 API 응답 필드를 프로젝트 계약 컬럼명으로 변환하고, 변환 건수만 출력합니다.
+이번 단계에서는 PostgreSQL에 만들 스키마와 raw 테이블 DDL을 `sql/`에 작성했습니다.
 
 Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
@@ -54,10 +54,21 @@ Copy-Item .env.example .env
 `.env` 파일의 `SEOUL_BIKE_API_KEY`에는 실제 서울시 Open API 인증키를 넣습니다.
 실제 API KEY, DB 계정, DB 비밀번호는 코드에 직접 작성하지 않습니다.
 
+## SQL 파일
+
+현재 SQL 파일은 PostgreSQL 기준입니다.
+
+```text
+sql/001_create_schema.sql
+sql/002_create_raw_tables.sql
+```
+
+`001_create_schema.sql`은 `raw`, `staging`, `mart`, `prediction` 스키마를 만듭니다.
+`002_create_raw_tables.sql`은 `raw.bike_station_status` 테이블과 조회용 인덱스를 만듭니다.
+
 ## 향후 개발 단계
 
-1. PostgreSQL 연결 및 raw 테이블 적재 구현
-2. Docker Compose 기반 PostgreSQL 실행 환경 구성
-3. SQL schema와 raw 테이블 생성 스크립트 작성
-4. Airflow DAG 초안 작성
-5. staging, mart, prediction 영역으로 확장
+1. Docker Compose 기반 PostgreSQL 실행 환경 구성
+2. PostgreSQL 연결 및 raw 테이블 적재 구현
+3. Airflow DAG 초안 작성
+4. staging, mart, prediction 영역으로 확장
