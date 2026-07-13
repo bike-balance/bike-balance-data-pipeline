@@ -7,10 +7,10 @@
 
 ## 현재 단계
 
-현재는 7단계 PostgreSQL raw 테이블 적재 단계입니다.
+현재는 8단계 Airflow DAG 초안 작성 단계입니다.
 
-아직 Airflow DAG와 mart/prediction 확장은 구현하지 않았습니다.
-이번 단계에서는 수집과 변환이 끝난 데이터를 PostgreSQL의 `raw.bike_station_status` 테이블에 적재합니다.
+아직 mart/prediction 확장은 구현하지 않았습니다.
+이번 단계에서는 추후 Docker 기반 Airflow 환경에서 사용할 10분 주기 DAG 초안을 작성했습니다.
 
 Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
@@ -95,7 +95,19 @@ docker compose ps
 주의: PostgreSQL 초기화 SQL은 데이터 볼륨이 처음 만들어질 때만 자동 실행됩니다.
 이미 생성된 볼륨이 있는 상태에서 SQL을 다시 적용하려면 직접 SQL을 실행하거나 볼륨 재생성 여부를 신중히 결정해야 합니다.
 
+## Airflow DAG 초안
+
+Airflow DAG 파일은 아래 위치에 있습니다.
+
+```text
+dags/collect_bike_status_dag.py
+```
+
+이 DAG는 10분마다 `python -m src.main`을 실행하는 초안입니다.
+현재 로컬 Windows 환경에는 Airflow를 직접 설치하지 않고, 추후 Docker 기반 Airflow 환경에서 실행하는 방향입니다.
+
 ## 향후 개발 단계
 
-1. Airflow DAG 초안 작성
-2. staging, mart, prediction 영역으로 확장
+1. staging 정제 테이블 설계
+2. mart 최신 상태 테이블 설계
+3. prediction 예측 결과 구조 설계
