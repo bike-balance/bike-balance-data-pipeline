@@ -4,6 +4,7 @@ import os
 from dataclasses import dataclass
 
 from dotenv import load_dotenv
+from sqlalchemy.engine import URL
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,18 @@ class Settings:
     db_password: str
     collect_start_index: int
     collect_end_index: int
+
+    @property
+    def database_url(self) -> str:
+        url = URL.create(
+            drivername="postgresql+psycopg2",
+            username=self.db_user,
+            password=self.db_password,
+            host=self.db_host,
+            port=self.db_port,
+            database=self.db_name,
+        )
+        return url.render_as_string(hide_password=False)
 
 
 def get_settings() -> Settings:

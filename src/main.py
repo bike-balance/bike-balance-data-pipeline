@@ -2,6 +2,7 @@ from datetime import datetime
 
 from src.collectors.bike_status_collector import fetch_bike_status_rows
 from src.config.settings import get_settings
+from src.loaders.postgres_loader import insert_bike_station_status
 from src.transforms.bike_status_transformer import transform_bike_status_rows
 
 
@@ -21,6 +22,12 @@ def main() -> None:
         collected_at=datetime.now(),
     )
     print(f"Transformed rows: {len(transformed_rows)}")
+
+    inserted_count = insert_bike_station_status(
+        database_url=settings.database_url,
+        rows=transformed_rows,
+    )
+    print(f"Inserted rows: {inserted_count}")
 
 
 if __name__ == "__main__":

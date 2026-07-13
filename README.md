@@ -7,10 +7,10 @@
 
 ## 현재 단계
 
-현재는 6단계 Docker Compose 기반 PostgreSQL 실행 환경 구성 단계입니다.
+현재는 7단계 PostgreSQL raw 테이블 적재 단계입니다.
 
-아직 Python 코드에서 DB 연결과 적재는 구현하지 않았습니다.
-이번 단계에서는 Docker Compose로 로컬 PostgreSQL을 실행할 수 있게 구성했습니다.
+아직 Airflow DAG와 mart/prediction 확장은 구현하지 않았습니다.
+이번 단계에서는 수집과 변환이 끝난 데이터를 PostgreSQL의 `raw.bike_station_status` 테이블에 적재합니다.
 
 Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
@@ -28,7 +28,11 @@ pip install -r requirements.txt
 
 ## 실행 확인
 
-아래 명령으로 최소 실행 코드가 동작하는지 확인할 수 있습니다.
+PostgreSQL 컨테이너를 먼저 실행한 뒤 파이프라인을 실행합니다.
+
+```powershell
+docker compose up -d
+```
 
 ```powershell
 python -m src.main
@@ -40,6 +44,7 @@ python -m src.main
 Bike Balance data pipeline initialized.
 Collected rows: 1000
 Transformed rows: 1000
+Inserted rows: 1000
 ```
 
 ## 환경변수 설정
@@ -92,6 +97,5 @@ docker compose ps
 
 ## 향후 개발 단계
 
-1. PostgreSQL 연결 및 raw 테이블 적재 구현
-2. Airflow DAG 초안 작성
-3. staging, mart, prediction 영역으로 확장
+1. Airflow DAG 초안 작성
+2. staging, mart, prediction 영역으로 확장
