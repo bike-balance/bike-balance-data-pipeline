@@ -7,10 +7,10 @@
 
 ## 현재 단계
 
-현재는 8단계 Airflow DAG 초안 작성 단계입니다.
+현재는 9단계 staging 정제 테이블 설계 단계입니다.
 
 아직 mart/prediction 확장은 구현하지 않았습니다.
-이번 단계에서는 추후 Docker 기반 Airflow 환경에서 사용할 10분 주기 DAG 초안을 작성했습니다.
+이번 단계에서는 raw 데이터를 정제한 뒤 담을 `staging.bike_station_status_cleaned` 테이블 DDL을 추가했습니다.
 
 Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
@@ -66,10 +66,12 @@ Copy-Item .env.example .env
 ```text
 sql/001_create_schema.sql
 sql/002_create_raw_tables.sql
+sql/003_create_staging_tables.sql
 ```
 
 `001_create_schema.sql`은 `raw`, `staging`, `mart`, `prediction` 스키마를 만듭니다.
 `002_create_raw_tables.sql`은 `raw.bike_station_status` 테이블과 조회용 인덱스를 만듭니다.
+`003_create_staging_tables.sql`은 `staging.bike_station_status_cleaned` 테이블과 조회용 인덱스를 만듭니다.
 
 ## PostgreSQL 실행
 
@@ -108,6 +110,5 @@ dags/collect_bike_status_dag.py
 
 ## 향후 개발 단계
 
-1. staging 정제 테이블 설계
-2. mart 최신 상태 테이블 설계
-3. prediction 예측 결과 구조 설계
+1. mart 최신 상태 테이블 설계
+2. prediction 예측 결과 구조 설계
