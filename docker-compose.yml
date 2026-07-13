@@ -1,0 +1,23 @@
+services:
+  postgres:
+    image: postgres:15
+    container_name: bike-balance-postgres
+    restart: unless-stopped
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: ${DB_NAME:-bike_balance}
+      POSTGRES_USER: ${DB_USER:-bike_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-bike_password}
+      TZ: Asia/Seoul
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:

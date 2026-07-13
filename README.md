@@ -7,10 +7,10 @@
 
 ## 현재 단계
 
-현재는 5단계 DB 스키마 SQL 작성 단계입니다.
+현재는 6단계 Docker Compose 기반 PostgreSQL 실행 환경 구성 단계입니다.
 
-아직 DB 연결, Docker Compose, Airflow DAG는 구현하지 않았습니다.
-이번 단계에서는 PostgreSQL에 만들 스키마와 raw 테이블 DDL을 `sql/`에 작성했습니다.
+아직 Python 코드에서 DB 연결과 적재는 구현하지 않았습니다.
+이번 단계에서는 Docker Compose로 로컬 PostgreSQL을 실행할 수 있게 구성했습니다.
 
 Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
@@ -66,9 +66,32 @@ sql/002_create_raw_tables.sql
 `001_create_schema.sql`은 `raw`, `staging`, `mart`, `prediction` 스키마를 만듭니다.
 `002_create_raw_tables.sql`은 `raw.bike_station_status` 테이블과 조회용 인덱스를 만듭니다.
 
+## PostgreSQL 실행
+
+Docker Compose로 로컬 PostgreSQL을 실행합니다.
+
+```powershell
+docker compose up -d
+```
+
+컨테이너 최초 실행 시 `sql/` 폴더의 SQL 파일이 자동 실행됩니다.
+
+```text
+sql/001_create_schema.sql
+sql/002_create_raw_tables.sql
+```
+
+컨테이너 상태 확인:
+
+```powershell
+docker compose ps
+```
+
+주의: PostgreSQL 초기화 SQL은 데이터 볼륨이 처음 만들어질 때만 자동 실행됩니다.
+이미 생성된 볼륨이 있는 상태에서 SQL을 다시 적용하려면 직접 SQL을 실행하거나 볼륨 재생성 여부를 신중히 결정해야 합니다.
+
 ## 향후 개발 단계
 
-1. Docker Compose 기반 PostgreSQL 실행 환경 구성
-2. PostgreSQL 연결 및 raw 테이블 적재 구현
-3. Airflow DAG 초안 작성
-4. staging, mart, prediction 영역으로 확장
+1. PostgreSQL 연결 및 raw 테이블 적재 구현
+2. Airflow DAG 초안 작성
+3. staging, mart, prediction 영역으로 확장
