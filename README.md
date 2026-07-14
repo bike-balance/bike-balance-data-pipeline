@@ -7,10 +7,10 @@
 
 ## 현재 단계
 
-현재는 11단계 staging -> mart 갱신 로직 구현 단계입니다.
+현재는 12단계 prediction 예측 결과 테이블 설계 단계입니다.
 
-아직 prediction 확장은 구현하지 않았습니다.
-이번 단계에서는 raw 적재 후 staging 정제 테이블을 채우고, `mart.latest_station_status`를 최신 상태로 갱신합니다.
+아직 예측 모델은 구현하지 않았습니다.
+이번 단계에서는 추후 예측 모델과 재배치 추천 로직이 결과를 저장할 수 있도록 `prediction` 스키마의 테이블 구조만 준비합니다.
 
 Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
@@ -70,12 +70,14 @@ sql/001_create_schema.sql
 sql/002_create_raw_tables.sql
 sql/003_create_staging_tables.sql
 sql/004_create_mart_tables.sql
+sql/005_create_prediction_tables.sql
 ```
 
 `001_create_schema.sql`은 `raw`, `staging`, `mart`, `prediction` 스키마를 만듭니다.
 `002_create_raw_tables.sql`은 `raw.bike_station_status` 테이블과 조회용 인덱스를 만듭니다.
 `003_create_staging_tables.sql`은 `staging.bike_station_status_cleaned` 테이블과 조회용 인덱스를 만듭니다.
 `004_create_mart_tables.sql`은 `mart.latest_station_status` 테이블과 조회용 인덱스를 만듭니다.
+`005_create_prediction_tables.sql`은 `prediction.station_demand_forecast`, `prediction.station_rebalance_recommendation` 테이블과 조회용 인덱스를 만듭니다.
 
 ## PostgreSQL 실행
 
@@ -92,6 +94,7 @@ sql/001_create_schema.sql
 sql/002_create_raw_tables.sql
 sql/003_create_staging_tables.sql
 sql/004_create_mart_tables.sql
+sql/005_create_prediction_tables.sql
 ```
 
 컨테이너 상태 확인:
@@ -116,5 +119,6 @@ dags/collect_bike_status_dag.py
 
 ## 향후 개발 단계
 
-1. prediction 예측 결과 구조 설계
-2. mart/staging 데이터 품질 점검 쿼리 추가
+1. mart/staging 데이터 품질 점검 쿼리 추가
+2. prediction 예측 결과 적재 로직 추가
+3. 예측 모델 학습/추론 코드 추가

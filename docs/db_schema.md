@@ -128,6 +128,91 @@ CREATE INDEX IF NOT EXISTS idx_latest_station_status_parking_bike_count
     ON mart.latest_station_status (parking_bike_count);
 ```
 
+## prediction.station_demand_forecast
+
+대여소별 미래 대여 가능 자전거 수 예측 결과를 저장합니다.
+
+현재 단계에서는 예측 모델을 구현하지 않고, 추후 모델이 결과를 저장할 테이블 구조만 정의합니다.
+
+```sql
+CREATE TABLE IF NOT EXISTS prediction.station_demand_forecast (
+    id BIGSERIAL PRIMARY KEY,
+    station_id VARCHAR(50) NOT NULL,
+    station_name VARCHAR(200),
+    forecast_target_at TIMESTAMP NOT NULL,
+    forecast_created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    prediction_horizon_minutes INTEGER NOT NULL CHECK (prediction_horizon_minutes > 0),
+    predicted_parking_bike_count NUMERIC(8, 2) CHECK (
+        predicted_parking_bike_count IS NULL
+        OR predicted_parking_bike_count >= 0
+    ),
+    predicted_rack_rate NUMERIC(5, 2) CHECK (
+        predicted_rack_rate IS NULL
+        OR predicted_rack_rate >= 0
+    ),
+    model_name VARCHAR(100) NOT NULL,
+    model_version VARCHAR(50) NOT NULL,
+    source_collected_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_station_demand_forecast UNIQUE (
+        station_id,
+        forecast_target_at,
+        model_name,
+        model_version
+    )
+);
+```
+
+권장 인덱스:
+
+```sql
+CREATE INDEX IF NOT EXISTS idx_station_demand_forecast_station_id
+    ON prediction.station_demand_forecast (station_id);
+
+CREATE INDEX IF NOT EXISTS idx_station_demand_forecast_target_at
+    ON prediction.station_demand_forecast (forecast_target_at);
+
+CREATE INDEX IF NOT EXISTS idx_station_demand_forecast_created_at
+    ON prediction.station_demand_forecast (forecast_created_at);
+```
+
+## prediction.station_rebalance_recommendation
+
+예측 결과를 기준으로 대여소별 자전거 재배치 추천 결과를 저장합니다.
+
+```sql
+CREATE TABLE IF NOT EXISTS prediction.station_rebalance_recommendation (
+    id BIGSERIAL PRIMARY KEY,
+    forecast_id BIGINT REFERENCES prediction.station_demand_forecast (id),
+    station_id VARCHAR(50) NOT NULL,
+    station_name VARCHAR(200),
+    recommendation_type VARCHAR(20) NOT NULL CHECK (
+        recommendation_type IN ('ADD_BIKES', 'REMOVE_BIKES', 'HOLD')
+    ),
+    recommended_bike_count INTEGER CHECK (
+        recommended_bike_count IS NULL
+        OR recommended_bike_count >= 0
+    ),
+    reason TEXT,
+    forecast_target_at TIMESTAMP NOT NULL,
+    recommendation_created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+권장 인덱스:
+
+```sql
+CREATE INDEX IF NOT EXISTS idx_station_rebalance_recommendation_station_id
+    ON prediction.station_rebalance_recommendation (station_id);
+
+CREATE INDEX IF NOT EXISTS idx_station_rebalance_recommendation_target_at
+    ON prediction.station_rebalance_recommendation (forecast_target_at);
+
+CREATE INDEX IF NOT EXISTS idx_station_rebalance_recommendation_created_at
+    ON prediction.station_rebalance_recommendation (recommendation_created_at);
+```
+
 ## 컬럼 계약
 
 아래 컬럼은 백엔드/분석과 공유되는 계약이므로 협의 없이 이름을 변경하지 않습니다.

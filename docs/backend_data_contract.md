@@ -42,6 +42,7 @@ spring.datasource.driver-class-name=org.postgresql.Driver
 
 현재 초기 적재 확인은 `raw.bike_station_status`를 기준으로 할 수 있습니다.
 백엔드 조회용 기본 테이블은 `mart.latest_station_status`입니다.
+예측 기능을 붙일 때는 `prediction.station_demand_forecast`와 `prediction.station_rebalance_recommendation`을 별도 조회 테이블로 사용합니다.
 
 ## 현재 공유 테이블
 
@@ -147,6 +148,37 @@ SELECT
 FROM mart.latest_station_status;
 ```
 
+예측 결과 조회 예시:
+
+```sql
+SELECT
+    station_id,
+    station_name,
+    forecast_target_at,
+    predicted_parking_bike_count,
+    predicted_rack_rate,
+    model_name,
+    model_version
+FROM prediction.station_demand_forecast
+WHERE forecast_target_at >= CURRENT_TIMESTAMP
+ORDER BY forecast_target_at, station_id;
+```
+
+재배치 추천 조회 예시:
+
+```sql
+SELECT
+    station_id,
+    station_name,
+    recommendation_type,
+    recommended_bike_count,
+    reason,
+    forecast_target_at
+FROM prediction.station_rebalance_recommendation
+WHERE forecast_target_at >= CURRENT_TIMESTAMP
+ORDER BY forecast_target_at, station_id;
+```
+
 ## 백엔드에 전달할 요약 메시지
 
 ```text
@@ -156,6 +188,8 @@ FROM mart.latest_station_status;
 - username: bike_user
 - password: bike_password
 - 백엔드 조회용 테이블: mart.latest_station_status
+- 예측 결과 테이블: prediction.station_demand_forecast
+- 재배치 추천 테이블: prediction.station_rebalance_recommendation
 - 원본 확인용 테이블: raw.bike_station_status
 
 우선 백엔드에서 사용할 컬럼은 아래 8개입니다.
