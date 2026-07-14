@@ -7,10 +7,10 @@
 
 ## 현재 단계
 
-현재는 13단계 데이터 품질 점검 SQL 추가 단계입니다.
+현재는 14단계 prediction 예측 결과 적재 로직 추가 단계입니다.
 
 아직 예측 모델은 구현하지 않았습니다.
-이번 단계에서는 raw, staging, mart 테이블에 쌓인 데이터가 정상적인지 확인할 수 있는 SQL 체크 쿼리를 준비합니다.
+이번 단계에서는 추후 예측 모델과 재배치 추천 로직이 만든 결과를 PostgreSQL `prediction` 스키마에 저장할 수 있는 loader 함수를 준비합니다.
 
 Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
@@ -119,6 +119,16 @@ docker compose exec -T postgres psql -U bike_user -d bike_balance -f /docker-ent
 이 SQL은 데이터를 변경하지 않고 조회만 수행합니다.
 결측, 음수 값, 좌표 범위 오류, staging 누락, mart 최신성 문제를 확인합니다.
 
+## Prediction 적재 로직
+
+예측 결과 적재 함수는 아래 파일에 있습니다.
+
+```text
+src/loaders/prediction_loader.py
+```
+
+현재는 예측 모델을 만들지 않고, 예측 결과 dict list를 받아 `prediction.station_demand_forecast`와 `prediction.station_rebalance_recommendation`에 저장하는 함수만 제공합니다.
+
 ## Airflow DAG 초안
 
 Airflow DAG 파일은 아래 위치에 있습니다.
@@ -132,5 +142,5 @@ dags/collect_bike_status_dag.py
 
 ## 향후 개발 단계
 
-1. prediction 예측 결과 적재 로직 추가
-2. 예측 모델 학습/추론 코드 추가
+1. 예측 모델 학습/추론 코드 추가
+2. Airflow에서 품질 점검과 예측 적재 흐름 연결

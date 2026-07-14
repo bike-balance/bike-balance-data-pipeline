@@ -43,6 +43,7 @@ spring.datasource.driver-class-name=org.postgresql.Driver
 현재 초기 적재 확인은 `raw.bike_station_status`를 기준으로 할 수 있습니다.
 백엔드 조회용 기본 테이블은 `mart.latest_station_status`입니다.
 예측 기능을 붙일 때는 `prediction.station_demand_forecast`와 `prediction.station_rebalance_recommendation`을 별도 조회 테이블로 사용합니다.
+예측 결과 적재는 `src/loaders/prediction_loader.py`의 loader 함수에서 담당합니다.
 
 ## 현재 공유 테이블
 
