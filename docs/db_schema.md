@@ -8,10 +8,11 @@
 
 | 항목 | 값 |
 | --- | --- |
-| DBMS | PostgreSQL |
+| DBMS | PostgreSQL + PostGIS |
 | Database | `bike_balance` |
 | 로컬 Host | `localhost` |
 | 로컬 Port | `5432` |
+| 로컬 Docker Image | `postgis/postgis:16-3.4` |
 
 ## Schema 역할
 
@@ -25,6 +26,7 @@
 ## 초기 생성 SQL
 
 ```sql
+CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE SCHEMA IF NOT EXISTS raw;
 CREATE SCHEMA IF NOT EXISTS staging;
 CREATE SCHEMA IF NOT EXISTS mart;
@@ -126,6 +128,24 @@ CREATE INDEX IF NOT EXISTS idx_latest_station_status_collected_at
 
 CREATE INDEX IF NOT EXISTS idx_latest_station_status_parking_bike_count
     ON mart.latest_station_status (parking_bike_count);
+```
+
+PostGIS 위치 컬럼:
+
+```sql
+ALTER TABLE mart.latest_station_status
+    ADD COLUMN IF NOT EXISTS location GEOMETRY(Point, 4326)
+    GENERATED ALWAYS AS (
+        CASE
+            WHEN longitude IS NOT NULL AND latitude IS NOT NULL
+                THEN ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)
+            ELSE NULL
+        END
+    ) STORED;
+
+CREATE INDEX IF NOT EXISTS idx_latest_station_status_location
+    ON mart.latest_station_status
+    USING GIST (location);
 ```
 
 ## prediction.station_demand_forecast

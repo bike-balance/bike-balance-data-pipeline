@@ -3,7 +3,7 @@
 ## 프로젝트 목적
 
 서울시 따릉이 데이터를 수집, 변환, 적재하는 데이터 파이프라인 프로젝트입니다.
-최종적으로는 PostgreSQL 기반 Raw / Staging / Mart / Prediction 구조를 만들고, 백엔드와 분석에서 사용할 수 있는 데이터를 제공하는 것을 목표로 합니다.
+최종적으로는 PostgreSQL/PostGIS 기반 Raw / Staging / Mart / Prediction 구조를 만들고, 백엔드와 분석에서 사용할 수 있는 데이터를 제공하는 것을 목표로 합니다.
 
 ## 현재 단계
 
@@ -72,14 +72,17 @@ sql/002_create_raw_tables.sql
 sql/003_create_staging_tables.sql
 sql/004_create_mart_tables.sql
 sql/005_create_prediction_tables.sql
+sql/006_add_mart_location_geometry.sql
 sql/checks/001_bike_status_quality_checks.sql
 ```
 
+`000_enable_postgis_extension.sql`은 PostGIS extension을 활성화합니다.
 `001_create_schema.sql`은 `raw`, `staging`, `mart`, `prediction` 스키마를 만듭니다.
 `002_create_raw_tables.sql`은 `raw.bike_station_status` 테이블과 조회용 인덱스를 만듭니다.
 `003_create_staging_tables.sql`은 `staging.bike_station_status_cleaned` 테이블과 조회용 인덱스를 만듭니다.
 `004_create_mart_tables.sql`은 `mart.latest_station_status` 테이블과 조회용 인덱스를 만듭니다.
 `005_create_prediction_tables.sql`은 `prediction.station_demand_forecast`, `prediction.station_rebalance_recommendation` 테이블과 조회용 인덱스를 만듭니다.
+`006_add_mart_location_geometry.sql`은 `mart.latest_station_status`에 PostGIS `location` geometry 컬럼과 GIST 인덱스를 추가합니다.
 `checks/001_bike_status_quality_checks.sql`은 raw, staging, mart 데이터 품질을 확인하는 조회용 SQL입니다.
 
 ## PostgreSQL 실행
@@ -90,14 +93,22 @@ Docker Compose로 로컬 PostgreSQL을 실행합니다.
 docker compose up -d
 ```
 
+이 프로젝트의 DB 이미지는 백엔드 GIS 조회를 위해 PostGIS 기반 이미지를 사용합니다.
+
+```text
+postgis/postgis:16-3.4
+```
+
 컨테이너 최초 실행 시 `sql/` 폴더의 SQL 파일이 자동 실행됩니다.
 
 ```text
+sql/000_enable_postgis_extension.sql
 sql/001_create_schema.sql
 sql/002_create_raw_tables.sql
 sql/003_create_staging_tables.sql
 sql/004_create_mart_tables.sql
 sql/005_create_prediction_tables.sql
+sql/006_add_mart_location_geometry.sql
 ```
 
 컨테이너 상태 확인:
@@ -108,6 +119,8 @@ docker compose ps
 
 주의: PostgreSQL 초기화 SQL은 데이터 볼륨이 처음 만들어질 때만 자동 실행됩니다.
 이미 생성된 볼륨이 있는 상태에서 SQL을 다시 적용하려면 직접 SQL을 실행하거나 볼륨 재생성 여부를 신중히 결정해야 합니다.
+별도 `docker run -p 5432:5432` 방식으로 PostGIS 컨테이너를 동시에 띄우면 이 프로젝트의 PostgreSQL 컨테이너와 포트가 충돌할 수 있습니다.
+기존 `postgres:15` 또는 `postgis/postgis:15-3.4` 볼륨을 PostgreSQL 16 기반 PostGIS 이미지로 바꾸려면 dump/restore 또는 볼륨 재생성이 필요합니다. 볼륨 재생성은 기존 로컬 데이터가 삭제되므로 신중히 진행합니다.
 
 ## 데이터 품질 점검
 

@@ -2,19 +2,20 @@
 
 이 문서는 백엔드 팀과 공유할 따릉이 데이터 파이프라인의 DB 접속 정보와 컬럼 계약을 정리한 문서입니다.
 
-실제 API KEY, 실제 DB 비밀번호, 개인 `.env` 파일 내용은 공유하지 않습니다. 아래 DB 정보는 로컬 개발 Docker PostgreSQL 기준입니다.
+실제 API KEY, 실제 DB 비밀번호, 개인 `.env` 파일 내용은 공유하지 않습니다. 아래 DB 정보는 로컬 개발 Docker PostgreSQL/PostGIS 기준입니다.
 
 ## 로컬 개발 DB 접속 정보
 
 | 항목 | 값 |
 | --- | --- |
-| DBMS | PostgreSQL |
+| DBMS | PostgreSQL + PostGIS |
 | Host | `localhost` |
 | Port | `5432` |
 | Database | `bike_balance` |
 | Username | `bike_user` |
 | Password | `bike_password` |
 | JDBC URL | `jdbc:postgresql://localhost:5432/bike_balance` |
+| Docker Image | `postgis/postgis:16-3.4` |
 
 Spring Boot 예시:
 
@@ -30,6 +31,7 @@ spring.datasource.driver-class-name=org.postgresql.Driver
 - 위 비밀번호는 `.env.example`에 있는 로컬 개발용 예시값입니다.
 - 실제 서버/운영 DB 비밀번호는 별도 보안 채널로 공유해야 합니다.
 - `.env` 파일은 git에 올리지 않습니다.
+- 별도 PostGIS 컨테이너를 `5432` 포트로 동시에 띄우면 이 프로젝트 DB 컨테이너와 충돌할 수 있습니다.
 
 ## 스키마 역할
 
@@ -71,6 +73,7 @@ spring.datasource.driver-class-name=org.postgresql.Driver
 | `rack_rate` | `NUMERIC(5,2)` | 거치율 또는 공유 비율 | 필수 |
 | `latitude` | `DOUBLE PRECISION` | 대여소 위도 | 필수 |
 | `longitude` | `DOUBLE PRECISION` | 대여소 경도 | 필수 |
+| `location` | `GEOMETRY(Point,4326)` | PostGIS 위치 좌표 | 선택 |
 | `updated_at` | `TIMESTAMP` | mart 테이블 갱신 시각 | 선택 |
 
 백엔드에서 우선 사용하면 좋은 핵심 컬럼:
@@ -150,6 +153,37 @@ SELECT
 FROM mart.latest_station_status;
 ```
 
+mart 기준 PostGIS 위치 컬럼 조회:
+
+```sql
+SELECT
+    station_id,
+    station_name,
+    parking_bike_count,
+    rack_count,
+    latitude,
+    longitude,
+    ST_AsText(location) AS location_wkt
+FROM mart.latest_station_status;
+```
+
+특정 좌표 주변 대여소 조회 예시:
+
+```sql
+SELECT
+    station_id,
+    station_name,
+    parking_bike_count,
+    ST_Distance(
+        location::geography,
+        ST_SetSRID(ST_MakePoint(126.9780, 37.5665), 4326)::geography
+    ) AS distance_meters
+FROM mart.latest_station_status
+WHERE location IS NOT NULL
+ORDER BY distance_meters
+LIMIT 20;
+```
+
 예측 결과 조회 예시:
 
 ```sql
@@ -190,6 +224,7 @@ ORDER BY forecast_target_at, station_id;
 - username: bike_user
 - password: bike_password
 - 백엔드 조회용 테이블: mart.latest_station_status
+- GIS 위치 컬럼: mart.latest_station_status.location
 - 예측 결과 테이블: prediction.station_demand_forecast
 - 재배치 추천 테이블: prediction.station_rebalance_recommendation
 - 원본 확인용 테이블: raw.bike_station_status

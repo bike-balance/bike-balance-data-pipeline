@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:15
+    image: postgis/postgis:16-3.4
     container_name: bike-balance-postgres
     restart: unless-stopped
     ports:
