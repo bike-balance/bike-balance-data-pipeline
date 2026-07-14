@@ -48,6 +48,24 @@ staging 단계에서는 `staging.bike_station_status_cleaned`를 통해 raw보�
 - 시계열 분석 시 `station_id`, `collected_at` 조합을 기준으로 봅니다.
 - 지도 시각화는 `latitude`, `longitude`를 사용합니다.
 
+## 데이터 품질 점검 SQL
+
+분석 전에 아래 SQL로 수집/정제/최신 상태 테이블의 기본 품질을 확인할 수 있습니다.
+
+```text
+sql/checks/001_bike_status_quality_checks.sql
+```
+
+주요 점검 항목은 다음과 같습니다.
+
+- raw, staging, mart 계층별 row count와 최신 수집 시각
+- 최신 raw 데이터의 필수값 결측 여부
+- 최신 raw 데이터의 음수 값 또는 좌표 범위 오류
+- staging에서 유효하지 않은 데이터 요약
+- raw에서 staging으로 넘어가지 못한 데이터
+- 최신 raw 배치의 대여소 중복 여부
+- mart 테이블의 최신성 여부
+
 ## 샘플 분석 쿼리
 
 수집 시점별 전체 자전거 수 추이:
