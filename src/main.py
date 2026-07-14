@@ -2,13 +2,19 @@ from datetime import datetime
 
 from src.collectors.bike_status_collector import fetch_bike_status_rows
 from src.config.settings import get_settings
-from src.loaders.postgres_loader import insert_bike_station_status
+from src.loaders.postgres_loader import (
+    insert_bike_station_status,
+    insert_staging_bike_station_status,
+    refresh_latest_station_status,
+)
 from src.transforms.bike_status_transformer import transform_bike_status_rows
 
 
 def main() -> None:
     print("Bike Balance data pipeline initialized.")
     settings = get_settings()
+    collected_at = datetime.now()
+
     rows = fetch_bike_status_rows(
         api_key=settings.seoul_bike_api_key,
         base_url=settings.seoul_bike_api_base_url,
@@ -19,7 +25,7 @@ def main() -> None:
 
     transformed_rows = transform_bike_status_rows(
         api_rows=rows,
-        collected_at=datetime.now(),
+        collected_at=collected_at,
     )
     print(f"Transformed rows: {len(transformed_rows)}")
 
@@ -28,6 +34,18 @@ def main() -> None:
         rows=transformed_rows,
     )
     print(f"Inserted rows: {inserted_count}")
+
+    staged_count = insert_staging_bike_station_status(
+        database_url=settings.database_url,
+        collected_at=collected_at,
+    )
+    print(f"Staged rows: {staged_count}")
+
+    mart_count = refresh_latest_station_status(
+        database_url=settings.database_url,
+        collected_at=collected_at,
+    )
+    print(f"Mart latest rows: {mart_count}")
 
 
 if __name__ == "__main__":

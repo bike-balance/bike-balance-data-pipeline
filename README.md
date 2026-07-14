@@ -7,10 +7,10 @@
 
 ## 현재 단계
 
-현재는 10단계 mart 최신 상태 테이블 설계 단계입니다.
+현재는 11단계 staging -> mart 갱신 로직 구현 단계입니다.
 
-아직 prediction 확장과 mart 갱신 로직은 구현하지 않았습니다.
-이번 단계에서는 백엔드와 분석 대시보드가 바로 조회할 `mart.latest_station_status` 테이블 DDL을 추가했습니다.
+아직 prediction 확장은 구현하지 않았습니다.
+이번 단계에서는 raw 적재 후 staging 정제 테이블을 채우고, `mart.latest_station_status`를 최신 상태로 갱신합니다.
 
 Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
@@ -45,6 +45,8 @@ Bike Balance data pipeline initialized.
 Collected rows: 1000
 Transformed rows: 1000
 Inserted rows: 1000
+Staged rows: 1000
+Mart latest rows: 1000
 ```
 
 ## 환경변수 설정
@@ -114,5 +116,5 @@ dags/collect_bike_status_dag.py
 
 ## 향후 개발 단계
 
-1. staging -> mart 갱신 로직 구현
-2. prediction 예측 결과 구조 설계
+1. prediction 예측 결과 구조 설계
+2. mart/staging 데이터 품질 점검 쿼리 추가

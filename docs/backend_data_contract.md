@@ -41,8 +41,7 @@ spring.datasource.driver-class-name=org.postgresql.Driver
 | `prediction` | 예측 결과와 재배치 추천 결과 저장 |
 
 현재 초기 적재 확인은 `raw.bike_station_status`를 기준으로 할 수 있습니다.
-백엔드 조회용 목표 테이블은 `mart.latest_station_status`입니다.
-단, mart 갱신 로직 구현 전까지는 raw 테이블로 임시 확인합니다.
+백엔드 조회용 기본 테이블은 `mart.latest_station_status`입니다.
 
 ## 현재 공유 테이블
 
