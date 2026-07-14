@@ -7,10 +7,10 @@
 
 ## 현재 단계
 
-현재는 14단계 prediction 예측 결과 적재 로직 추가 단계입니다.
+현재는 15단계 baseline 예측 흐름 연결 단계입니다.
 
 아직 예측 모델은 구현하지 않았습니다.
-이번 단계에서는 추후 예측 모델과 재배치 추천 로직이 만든 결과를 PostgreSQL `prediction` 스키마에 저장할 수 있는 loader 함수를 준비합니다.
+이번 단계에서는 `mart.latest_station_status`의 최신 상태를 기준으로 10분 뒤 값을 단순 예측하여 `prediction.station_demand_forecast`에 저장합니다.
 
 Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
@@ -47,6 +47,7 @@ Transformed rows: 1000
 Inserted rows: 1000
 Staged rows: 1000
 Mart latest rows: 1000
+Prediction forecast rows: 1000
 ```
 
 ## 환경변수 설정
@@ -129,6 +130,17 @@ src/loaders/prediction_loader.py
 
 현재는 예측 모델을 만들지 않고, 예측 결과 dict list를 받아 `prediction.station_demand_forecast`와 `prediction.station_rebalance_recommendation`에 저장하는 함수만 제공합니다.
 
+## Baseline 예측
+
+baseline 예측기는 아래 파일에 있습니다.
+
+```text
+src/predictors/baseline_predictor.py
+```
+
+현재 baseline은 최신 대여소 상태가 10분 뒤에도 유지된다고 가정합니다.
+정확한 머신러닝 모델이 아니라, `mart -> prediction` 흐름을 먼저 연결하기 위한 기준 예측입니다.
+
 ## Airflow DAG 초안
 
 Airflow DAG 파일은 아래 위치에 있습니다.
@@ -142,5 +154,6 @@ dags/collect_bike_status_dag.py
 
 ## 향후 개발 단계
 
-1. 예측 모델 학습/추론 코드 추가
-2. Airflow에서 품질 점검과 예측 적재 흐름 연결
+1. 재배치 추천 baseline 로직 추가
+2. 예측 모델 학습/추론 코드 추가
+3. Airflow에서 품질 점검과 예측 적재 흐름 연결

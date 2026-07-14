@@ -44,6 +44,7 @@ spring.datasource.driver-class-name=org.postgresql.Driver
 백엔드 조회용 기본 테이블은 `mart.latest_station_status`입니다.
 예측 기능을 붙일 때는 `prediction.station_demand_forecast`와 `prediction.station_rebalance_recommendation`을 별도 조회 테이블로 사용합니다.
 예측 결과 적재는 `src/loaders/prediction_loader.py`의 loader 함수에서 담당합니다.
+현재 baseline 예측은 `mart.latest_station_status`의 최신 값을 10분 뒤 예측값으로 그대로 저장하는 기준 예측입니다.
 
 ## 현재 공유 테이블
 

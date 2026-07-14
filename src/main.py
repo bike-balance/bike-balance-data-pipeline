@@ -7,6 +7,7 @@ from src.loaders.postgres_loader import (
     insert_staging_bike_station_status,
     refresh_latest_station_status,
 )
+from src.predictors.baseline_predictor import run_current_value_baseline_forecast
 from src.transforms.bike_status_transformer import transform_bike_status_rows
 
 
@@ -46,6 +47,12 @@ def main() -> None:
         collected_at=collected_at,
     )
     print(f"Mart latest rows: {mart_count}")
+
+    forecast_count = run_current_value_baseline_forecast(
+        database_url=settings.database_url,
+        horizon_minutes=10,
+    )
+    print(f"Prediction forecast rows: {forecast_count}")
 
 
 if __name__ == "__main__":
