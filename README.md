@@ -7,10 +7,10 @@
 
 ## 현재 단계
 
-현재는 16단계 재배치 추천 baseline 로직 추가 단계입니다.
+현재는 17단계 Airflow DAG 품질 점검 연결 단계입니다.
 
 아직 예측 모델은 구현하지 않았습니다.
-이번 단계에서는 baseline 예측 결과를 기준으로 자전거 추가, 제거, 유지 추천을 `prediction.station_rebalance_recommendation`에 저장합니다.
+이번 단계에서는 Airflow DAG 초안에서 전체 파이프라인 실행 후 Python 기반 데이터 품질 점검을 이어서 실행하도록 연결합니다.
 
 Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
@@ -131,11 +131,17 @@ docker compose ps
 파이프라인 실행 후 아래 명령으로 raw, staging, mart 데이터 상태를 점검할 수 있습니다.
 
 ```powershell
+python -m src.quality.bike_status_quality_check
+```
+
+수동 SQL 점검은 아래 명령으로 실행할 수 있습니다.
+
+```powershell
 docker compose exec -T postgres psql -U bike_user -d bike_balance -f /docker-entrypoint-initdb.d/checks/001_bike_status_quality_checks.sql
 ```
 
-이 SQL은 데이터를 변경하지 않고 조회만 수행합니다.
-결측, 음수 값, 좌표 범위 오류, staging 누락, mart 최신성 문제를 확인합니다.
+품질 점검은 데이터를 변경하지 않고 조회만 수행합니다.
+결측, 음수 값, 좌표 범위 오류, staging 누락, mart 최신성, 예측/추천 row 수를 확인합니다.
 
 ## Prediction 적재 로직
 
@@ -181,9 +187,11 @@ dags/collect_bike_status_dag.py
 ```
 
 이 DAG는 10분마다 `python -m src.main`을 실행하는 초안입니다.
+현재 DAG 흐름은 `run_bike_status_pipeline -> run_quality_checks`입니다.
+Airflow Docker 환경에서는 프로젝트 경로를 `BIKE_BALANCE_PROJECT_DIR` 환경변수로 맞출 수 있습니다.
 현재 로컬 Windows 환경에는 Airflow를 직접 설치하지 않고, 추후 Docker 기반 Airflow 환경에서 실행하는 방향입니다.
 
 ## 향후 개발 단계
 
-1. 예측 모델 학습/추론 코드 추가
-2. Airflow에서 품질 점검과 예측 적재 흐름 연결
+1. Airflow Docker 실행 환경 구성
+2. 예측 모델 학습/추론 코드 추가
