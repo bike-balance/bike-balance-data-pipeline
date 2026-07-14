@@ -7,10 +7,10 @@
 
 ## 현재 단계
 
-현재는 15단계 baseline 예측 흐름 연결 단계입니다.
+현재는 16단계 재배치 추천 baseline 로직 추가 단계입니다.
 
 아직 예측 모델은 구현하지 않았습니다.
-이번 단계에서는 `mart.latest_station_status`의 최신 상태를 기준으로 10분 뒤 값을 단순 예측하여 `prediction.station_demand_forecast`에 저장합니다.
+이번 단계에서는 baseline 예측 결과를 기준으로 자전거 추가, 제거, 유지 추천을 `prediction.station_rebalance_recommendation`에 저장합니다.
 
 Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
@@ -48,6 +48,7 @@ Inserted rows: 1000
 Staged rows: 1000
 Mart latest rows: 1000
 Prediction forecast rows: 1000
+Rebalance recommendation rows: 1000
 ```
 
 ## 환경변수 설정
@@ -73,6 +74,7 @@ sql/003_create_staging_tables.sql
 sql/004_create_mart_tables.sql
 sql/005_create_prediction_tables.sql
 sql/006_add_mart_location_geometry.sql
+sql/007_add_rebalance_recommendation_constraint.sql
 sql/checks/001_bike_status_quality_checks.sql
 ```
 
@@ -83,6 +85,7 @@ sql/checks/001_bike_status_quality_checks.sql
 `004_create_mart_tables.sql`은 `mart.latest_station_status` 테이블과 조회용 인덱스를 만듭니다.
 `005_create_prediction_tables.sql`은 `prediction.station_demand_forecast`, `prediction.station_rebalance_recommendation` 테이블과 조회용 인덱스를 만듭니다.
 `006_add_mart_location_geometry.sql`은 `mart.latest_station_status`에 PostGIS `location` geometry 컬럼과 GIST 인덱스를 추가합니다.
+`007_add_rebalance_recommendation_constraint.sql`은 같은 예측 결과에 추천이 중복 저장되지 않도록 제약조건을 추가합니다.
 `checks/001_bike_status_quality_checks.sql`은 raw, staging, mart 데이터 품질을 확인하는 조회용 SQL입니다.
 
 ## PostgreSQL 실행
@@ -109,6 +112,7 @@ sql/003_create_staging_tables.sql
 sql/004_create_mart_tables.sql
 sql/005_create_prediction_tables.sql
 sql/006_add_mart_location_geometry.sql
+sql/007_add_rebalance_recommendation_constraint.sql
 ```
 
 컨테이너 상태 확인:
@@ -154,6 +158,20 @@ src/predictors/baseline_predictor.py
 현재 baseline은 최신 대여소 상태가 10분 뒤에도 유지된다고 가정합니다.
 정확한 머신러닝 모델이 아니라, `mart -> prediction` 흐름을 먼저 연결하기 위한 기준 예측입니다.
 
+## Baseline 재배치 추천
+
+baseline 재배치 추천기는 아래 파일에 있습니다.
+
+```text
+src/predictors/rebalance_recommender.py
+```
+
+현재 기준은 단순합니다.
+
+- 예측 자전거 수가 3대 이하이면 `ADD_BIKES`
+- 예측 거치율이 90 이상이면 `REMOVE_BIKES`
+- 그 외에는 `HOLD`
+
 ## Airflow DAG 초안
 
 Airflow DAG 파일은 아래 위치에 있습니다.
@@ -167,6 +185,5 @@ dags/collect_bike_status_dag.py
 
 ## 향후 개발 단계
 
-1. 재배치 추천 baseline 로직 추가
-2. 예측 모델 학습/추론 코드 추가
-3. Airflow에서 품질 점검과 예측 적재 흐름 연결
+1. 예측 모델 학습/추론 코드 추가
+2. Airflow에서 품질 점검과 예측 적재 흐름 연결

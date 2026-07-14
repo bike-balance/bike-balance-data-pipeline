@@ -8,6 +8,7 @@ from src.loaders.postgres_loader import (
     refresh_latest_station_status,
 )
 from src.predictors.baseline_predictor import run_current_value_baseline_forecast
+from src.predictors.rebalance_recommender import run_baseline_rebalance_recommendations
 from src.transforms.bike_status_transformer import transform_bike_status_rows
 
 
@@ -53,6 +54,11 @@ def main() -> None:
         horizon_minutes=10,
     )
     print(f"Prediction forecast rows: {forecast_count}")
+
+    recommendation_count = run_baseline_rebalance_recommendations(
+        database_url=settings.database_url,
+    )
+    print(f"Rebalance recommendation rows: {recommendation_count}")
 
 
 if __name__ == "__main__":

@@ -49,7 +49,8 @@ CREATE TABLE IF NOT EXISTS prediction.station_rebalance_recommendation (
     reason TEXT,
     forecast_target_at TIMESTAMP NOT NULL,
     recommendation_created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_station_rebalance_recommendation_forecast UNIQUE (forecast_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_station_rebalance_recommendation_station_id

@@ -42,7 +42,7 @@ UPSERT_DEMAND_FORECAST_SQL = text(
     """
 )
 
-INSERT_REBALANCE_RECOMMENDATION_SQL = text(
+UPSERT_REBALANCE_RECOMMENDATION_SQL = text(
     """
     INSERT INTO prediction.station_rebalance_recommendation (
         forecast_id,
@@ -62,6 +62,15 @@ INSERT_REBALANCE_RECOMMENDATION_SQL = text(
         :reason,
         :forecast_target_at
     )
+    ON CONFLICT (forecast_id)
+    DO UPDATE SET
+        station_id = EXCLUDED.station_id,
+        station_name = EXCLUDED.station_name,
+        recommendation_type = EXCLUDED.recommendation_type,
+        recommended_bike_count = EXCLUDED.recommended_bike_count,
+        reason = EXCLUDED.reason,
+        forecast_target_at = EXCLUDED.forecast_target_at,
+        recommendation_created_at = CURRENT_TIMESTAMP
     """
 )
 
@@ -84,7 +93,7 @@ def upsert_station_demand_forecasts(
     return result.rowcount if result.rowcount is not None else len(rows)
 
 
-def insert_station_rebalance_recommendations(
+def upsert_station_rebalance_recommendations(
     database_url: str,
     rows: Sequence[Mapping[str, Any]],
 ) -> int:
@@ -95,10 +104,17 @@ def insert_station_rebalance_recommendations(
 
     try:
         with engine.begin() as connection:
-            result = connection.execute(INSERT_REBALANCE_RECOMMENDATION_SQL, list(rows))
+            result = connection.execute(UPSERT_REBALANCE_RECOMMENDATION_SQL, list(rows))
     except SQLAlchemyError as exc:
         raise RuntimeError(
-            f"Failed to insert PostgreSQL rebalance recommendations. {exc}"
+            f"Failed to upsert PostgreSQL rebalance recommendations. {exc}"
         ) from exc
 
     return result.rowcount if result.rowcount is not None else len(rows)
+
+
+def insert_station_rebalance_recommendations(
+    database_url: str,
+    rows: Sequence[Mapping[str, Any]],
+) -> int:
+    return upsert_station_rebalance_recommendations(database_url, rows)
