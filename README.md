@@ -7,10 +7,10 @@
 
 ## 현재 단계
 
-현재는 18단계 Airflow Slack 알림 연결 단계입니다.
+현재는 19단계 Airflow Slack 상세 알림 단계입니다.
 
-아직 예측 모델은 구현하지 않았습니다.
-이번 단계에서는 Airflow DAG 실패 시 Slack Webhook으로 알림을 보낼 수 있도록 연결합니다.
+정식 머신러닝 예측 모델은 아직 구현하지 않았습니다.
+이번 단계에서는 Airflow DAG 성공 알림에 처리 테이블, 적재 건수, 수집 기간, null row 수를 함께 보낼 수 있도록 구성합니다.
 
 Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
@@ -49,6 +49,7 @@ Staged rows: 1000
 Mart latest rows: 1000
 Prediction forecast rows: 1000
 Rebalance recommendation rows: 1000
+Pipeline summary saved: C:\...\logs\latest_pipeline_summary.json
 ```
 
 ## 환경변수 설정
@@ -194,7 +195,7 @@ Airflow Docker 환경에서는 프로젝트 경로를 `BIKE_BALANCE_PROJECT_DIR`
 
 ## Slack 알림
 
-Airflow DAG 실패 알림은 Slack Incoming Webhook으로 전송합니다.
+Airflow DAG 알림은 Slack Incoming Webhook으로 전송합니다.
 
 ```text
 SLACK_WEBHOOK_URL=
@@ -205,6 +206,19 @@ SLACK_NOTIFY_ON_SUCCESS=false
 이 값은 비밀값이므로 Git에 올리지 않습니다.
 기본값은 실패 알림만 보내는 설정입니다.
 성공 알림까지 받고 싶으면 `SLACK_NOTIFY_ON_SUCCESS=true`로 설정합니다.
+성공 알림은 `logs/latest_pipeline_summary.json` 파일을 읽어서 아래와 비슷한 형태로 전송합니다.
+
+```text
+[Bike Balance ETL 성공]
+table: raw.bike_station_status
+rows: 1,000
+period: 2026-07-15 14:00:00 ~ 2026-07-15 14:00:00
+null rows: 0
+staging rows: 1,000
+mart rows: 1,000
+forecast rows: 1,000
+recommendation rows: 1,000
+```
 
 Airflow callback 코드는 아래 파일에 있습니다.
 

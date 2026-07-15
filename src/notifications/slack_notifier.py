@@ -6,10 +6,12 @@ from typing import Any
 import requests
 from dotenv import load_dotenv
 
+from src.monitoring.pipeline_summary import load_latest_pipeline_summary
+
 
 def send_slack_message(text: str, webhook_url: str | None = None) -> bool:
     load_dotenv()
-    url = webhook_url or os.getenv("SLACK_WEBHOOK_URL", "")
+    url = webhook_url if webhook_url is not None else os.getenv("SLACK_WEBHOOK_URL", "")
     url = url.strip()
 
     if not url:
@@ -26,8 +28,7 @@ def send_slack_message(text: str, webhook_url: str | None = None) -> bool:
 
 
 def notify_airflow_failure(context: dict[str, Any]) -> None:
-    message = _build_airflow_message(
-        status="FAIL",
+    message = _build_failure_message(
         context=context,
     )
     _send_safely(message)
@@ -37,14 +38,62 @@ def notify_airflow_success(context: dict[str, Any]) -> None:
     if not _is_success_notification_enabled():
         return
 
-    message = _build_airflow_message(
-        status="SUCCESS",
-        context=context,
-    )
+    summary = load_latest_pipeline_summary()
+    message = _build_success_message(summary, context)
     _send_safely(message)
 
 
-def _build_airflow_message(status: str, context: dict[str, Any]) -> str:
+def _build_success_message(
+    summary: dict[str, Any] | None,
+    context: dict[str, Any],
+) -> str:
+    if summary is None:
+        return _build_basic_success_message(context)
+
+    metrics = summary.get("metrics", {})
+    pipeline_name = summary.get("pipeline_name", "Bike Balance ETL")
+    table = summary.get("table", "unknown")
+    rows = _format_number(summary.get("rows"))
+    null_rows = _format_number(summary.get("null_rows"))
+    period_start = summary.get("period_start", "unknown")
+    period_end = summary.get("period_end", "unknown")
+
+    lines = [
+        f"[{pipeline_name} 성공]",
+        f"table: {table}",
+        f"rows: {rows}",
+        f"period: {period_start} ~ {period_end}",
+        f"null rows: {null_rows}",
+        f"staging rows: {_format_number(metrics.get('staged_rows'))}",
+        f"mart rows: {_format_number(metrics.get('mart_rows'))}",
+        f"forecast rows: {_format_number(metrics.get('forecast_rows'))}",
+        f"recommendation rows: {_format_number(metrics.get('recommendation_rows'))}",
+    ]
+
+    return "\n".join(lines)
+
+
+def _build_basic_success_message(context: dict[str, Any]) -> str:
+    dag = context.get("dag")
+    task_instance = context.get("task_instance")
+
+    dag_id = getattr(dag, "dag_id", "unknown_dag")
+    task_id = getattr(task_instance, "task_id", "unknown_task")
+    run_id = context.get("run_id", "unknown_run")
+    logical_date = context.get("logical_date") or context.get("execution_date")
+
+    return "\n".join(
+        [
+            "[Bike Balance ETL 성공]",
+            f"DAG: {dag_id}",
+            f"Task: {task_id}",
+            f"Run ID: {run_id}",
+            f"Logical date: {logical_date}",
+        ]
+    )
+
+
+def _build_failure_message(context: dict[str, Any]) -> str:
     dag = context.get("dag")
     task_instance = context.get("task_instance")
     exception = context.get("exception")
@@ -56,7 +105,7 @@ def _build_airflow_message(status: str, context: dict[str, Any]) -> str:
     logical_date = context.get("logical_date") or context.get("execution_date")
 
     lines = [
-        f"[{status}] bike-balance Airflow DAG",
+        "[Bike Balance ETL 실패]",
         f"DAG: {dag_id}",
         f"Task: {task_id}",
         f"Run ID: {run_id}",
@@ -70,6 +119,16 @@ def _build_airflow_message(status: str, context: dict[str, Any]) -> str:
         lines.append(f"Log: {log_url}")
 
     return "\n".join(lines)
+
+
+def _format_number(value: Any) -> str:
+    if value is None:
+        return "unknown"
+
+    try:
+        return f"{int(value):,}"
+    except (TypeError, ValueError):
+        return str(value)
 
 
 def _send_safely(message: str) -> None:

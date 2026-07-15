@@ -7,6 +7,10 @@ from src.loaders.postgres_loader import (
     insert_staging_bike_station_status,
     refresh_latest_station_status,
 )
+from src.monitoring.pipeline_summary import (
+    build_pipeline_summary,
+    write_pipeline_summary,
+)
 from src.predictors.baseline_predictor import run_current_value_baseline_forecast
 from src.predictors.rebalance_recommender import run_baseline_rebalance_recommendations
 from src.transforms.bike_status_transformer import transform_bike_status_rows
@@ -59,6 +63,19 @@ def main() -> None:
         database_url=settings.database_url,
     )
     print(f"Rebalance recommendation rows: {recommendation_count}")
+
+    summary = build_pipeline_summary(
+        collected_at=collected_at,
+        collected_rows=len(rows),
+        transformed_rows=transformed_rows,
+        inserted_rows=inserted_count,
+        staged_rows=staged_count,
+        mart_rows=mart_count,
+        forecast_rows=forecast_count,
+        recommendation_rows=recommendation_count,
+    )
+    summary_path = write_pipeline_summary(summary)
+    print(f"Pipeline summary saved: {summary_path}")
 
 
 if __name__ == "__main__":

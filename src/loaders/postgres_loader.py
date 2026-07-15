@@ -130,6 +130,26 @@ UPSERT_LATEST_STATUS_SQL = text(
     """
 )
 
+DELETE_STALE_LATEST_STATUS_SQL = text(
+    """
+    DELETE FROM mart.latest_station_status AS mart_status
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM staging.bike_station_status_cleaned AS staged_status
+        WHERE staged_status.collected_at = :collected_at
+          AND staged_status.is_valid = TRUE
+          AND staged_status.station_id = mart_status.station_id
+    )
+    """
+)
+
+COUNT_LATEST_STATUS_SQL = text(
+    """
+    SELECT COUNT(*)
+    FROM mart.latest_station_status
+    """
+)
+
 
 def insert_bike_station_status(
     database_url: str,
@@ -175,11 +195,16 @@ def refresh_latest_station_status(
 
     try:
         with engine.begin() as connection:
-            result = connection.execute(
+            connection.execute(
                 UPSERT_LATEST_STATUS_SQL,
                 {"collected_at": collected_at},
             )
+            connection.execute(
+                DELETE_STALE_LATEST_STATUS_SQL,
+                {"collected_at": collected_at},
+            )
+            mart_count = connection.execute(COUNT_LATEST_STATUS_SQL).scalar_one()
     except SQLAlchemyError as exc:
         raise RuntimeError(f"Failed to refresh PostgreSQL mart table. {exc}") from exc
 
-    return result.rowcount if result.rowcount is not None else 0
+    return int(mart_count)
