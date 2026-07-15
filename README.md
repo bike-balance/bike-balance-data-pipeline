@@ -7,10 +7,10 @@
 
 ## 현재 단계
 
-현재는 17단계 Airflow DAG 품질 점검 연결 단계입니다.
+현재는 18단계 Airflow Slack 알림 연결 단계입니다.
 
 아직 예측 모델은 구현하지 않았습니다.
-이번 단계에서는 Airflow DAG 초안에서 전체 파이프라인 실행 후 Python 기반 데이터 품질 점검을 이어서 실행하도록 연결합니다.
+이번 단계에서는 Airflow DAG 실패 시 Slack Webhook으로 알림을 보낼 수 있도록 연결합니다.
 
 Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
@@ -62,6 +62,7 @@ Copy-Item .env.example .env
 
 `.env` 파일의 `SEOUL_BIKE_API_KEY`에는 실제 서울시 Open API 인증키를 넣습니다.
 실제 API KEY, DB 계정, DB 비밀번호는 코드에 직접 작성하지 않습니다.
+Slack Webhook URL도 비밀값이므로 코드나 문서에 직접 작성하지 않고 `.env` 또는 Airflow 환경변수로 관리합니다.
 
 ## SQL 파일
 
@@ -190,6 +191,26 @@ dags/collect_bike_status_dag.py
 현재 DAG 흐름은 `run_bike_status_pipeline -> run_quality_checks`입니다.
 Airflow Docker 환경에서는 프로젝트 경로를 `BIKE_BALANCE_PROJECT_DIR` 환경변수로 맞출 수 있습니다.
 현재 로컬 Windows 환경에는 Airflow를 직접 설치하지 않고, 추후 Docker 기반 Airflow 환경에서 실행하는 방향입니다.
+
+## Slack 알림
+
+Airflow DAG 실패 알림은 Slack Incoming Webhook으로 전송합니다.
+
+```text
+SLACK_WEBHOOK_URL=
+SLACK_NOTIFY_ON_SUCCESS=false
+```
+
+`SLACK_WEBHOOK_URL`에는 Slack에서 발급받은 Webhook URL을 넣습니다.
+이 값은 비밀값이므로 Git에 올리지 않습니다.
+기본값은 실패 알림만 보내는 설정입니다.
+성공 알림까지 받고 싶으면 `SLACK_NOTIFY_ON_SUCCESS=true`로 설정합니다.
+
+Airflow callback 코드는 아래 파일에 있습니다.
+
+```text
+src/notifications/slack_notifier.py
+```
 
 ## 향후 개발 단계
 
