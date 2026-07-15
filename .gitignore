@@ -7,3 +7,4 @@ __pycache__/
 *.pyc
 logs/
 data/
+airflow/simple-auth/*.json

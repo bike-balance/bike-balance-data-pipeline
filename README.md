@@ -7,10 +7,10 @@
 
 ## 현재 단계
 
-현재는 19단계 Airflow Slack 상세 알림 단계입니다.
+현재는 20단계 Airflow Docker 실행 환경 구성 단계입니다.
 
 정식 머신러닝 예측 모델은 아직 구현하지 않았습니다.
-이번 단계에서는 Airflow DAG 성공 알림에 처리 테이블, 적재 건수, 수집 기간, null row 수를 함께 보낼 수 있도록 구성합니다.
+이번 단계에서는 Docker Compose로 Airflow를 실행할 수 있는 기본 환경을 구성합니다.
 
 Java의 `application.properties` 또는 `application.yml`처럼, Python에서는 `.env` 파일에 환경별 설정값을 두고 `python-dotenv`로 읽을 수 있습니다.
 
@@ -193,6 +193,65 @@ dags/collect_bike_status_dag.py
 Airflow Docker 환경에서는 프로젝트 경로를 `BIKE_BALANCE_PROJECT_DIR` 환경변수로 맞출 수 있습니다.
 현재 로컬 Windows 환경에는 Airflow를 직접 설치하지 않고, 추후 Docker 기반 Airflow 환경에서 실행하는 방향입니다.
 
+## Airflow Docker 실행
+
+Airflow는 로컬 Python 가상환경에 직접 설치하지 않고 Docker Compose로 실행합니다.
+공식 Airflow Docker quick start 흐름처럼 `dags`, `logs`, `plugins` 폴더를 컨테이너에 연결합니다.
+이 프로젝트에서는 학습용으로 Celery/Redis 구성 대신 `LocalExecutor`를 사용합니다.
+
+Airflow 메타데이터 DB는 `airflow-postgres` 컨테이너가 담당합니다.
+따릉이 파이프라인 데이터는 기존 `postgres` PostGIS 컨테이너에 저장합니다.
+
+처음 실행할 때는 Airflow 이미지를 빌드하고 DB를 초기화합니다.
+
+```powershell
+docker compose build airflow-init
+docker compose up airflow-init
+```
+
+초기화가 끝나면 Airflow 서비스를 실행합니다.
+
+```powershell
+docker compose up -d airflow-api-server airflow-scheduler airflow-dag-processor airflow-triggerer
+```
+
+Airflow UI는 아래 주소에서 확인합니다.
+
+```text
+http://localhost:8080
+```
+
+처음 초기화하기 전에 `.env`에 Airflow 관리자 계정과 보안 키를 설정합니다.
+`.env.example`의 해당 값은 의도적으로 비워 두며, 실제 `.env`는 Git에 커밋하지 않습니다.
+
+```text
+AIRFLOW_ADMIN_USERNAME=<로컬 관리자 아이디>
+AIRFLOW_ADMIN_PASSWORD=<강력한 비밀번호>
+AIRFLOW_FERNET_KEY=<랜덤 Fernet 키>
+AIRFLOW_API_SECRET_KEY=<랜덤 API 보안 키>
+AIRFLOW_API_AUTH_JWT_SECRET=<랜덤 JWT 보안 키>
+```
+
+Airflow 3의 개발용 `SimpleAuthManager`가 사용하는 password JSON 파일은 `airflow/simple-auth/passwords.json`에 자동 생성됩니다.
+이 파일은 로컬 비밀번호 파일이므로 Git에 올리지 않습니다.
+이 인증 방식은 로컬 학습 환경용이며, 운영 환경에서는 별도의 인증 관리자로 교체해야 합니다.
+
+DAG를 수동 실행하고 싶으면 아래 명령을 사용합니다.
+
+```powershell
+docker compose exec airflow-scheduler airflow dags unpause collect_bike_status
+docker compose exec airflow-scheduler airflow dags trigger collect_bike_status
+```
+
+반복 실행과 Slack 알림을 잠시 멈추고 싶으면 DAG를 pause 상태로 바꿉니다.
+
+```powershell
+docker compose exec airflow-scheduler airflow dags pause collect_bike_status
+```
+
+Airflow 컨테이너 안에서는 `DB_HOST=postgres`로 설정되어 Docker 내부 PostGIS 컨테이너를 바라봅니다.
+Windows 로컬에서 `python -m src.main`을 실행할 때는 기존처럼 `.env`의 `DB_HOST=localhost`를 사용하면 됩니다.
+
 ## Slack 알림
 
 Airflow DAG 알림은 Slack Incoming Webhook으로 전송합니다.
@@ -228,5 +287,5 @@ src/notifications/slack_notifier.py
 
 ## 향후 개발 단계
 
-1. Airflow Docker 실행 환경 구성
+1. Airflow 재시도, 실패 대응, 운영 알림 정책 정리
 2. 예측 모델 학습/추론 코드 추가
