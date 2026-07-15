@@ -8,7 +8,7 @@ x-airflow-common: &airflow-common
   user: "${AIRFLOW_UID:-50000}:0"
   environment: &airflow-common-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
-    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_DB_USER:-airflow}:${AIRFLOW_DB_PASSWORD:-airflow}@airflow-postgres:5432/${AIRFLOW_DB_NAME:-airflow}
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: "postgresql+psycopg2://${AIRFLOW_DB_USER:?Set AIRFLOW_DB_USER in .env}:${AIRFLOW_DB_PASSWORD:?Set AIRFLOW_DB_PASSWORD in .env}@airflow-postgres:5432/${AIRFLOW_DB_NAME:?Set AIRFLOW_DB_NAME in .env}"
     AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?Set AIRFLOW_FERNET_KEY in .env}
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
@@ -30,9 +30,9 @@ x-airflow-common: &airflow-common
     SEOUL_BIKE_API_BASE_URL: ${SEOUL_BIKE_API_BASE_URL:-http://openapi.seoul.go.kr:8088}
     DB_HOST: postgres
     DB_PORT: "5432"
-    DB_NAME: ${DB_NAME:-bike_balance}
-    DB_USER: ${DB_USER:-bike_user}
-    DB_PASSWORD: ${DB_PASSWORD:-bike_password}
+    DB_NAME: ${DB_NAME:?Set DB_NAME in .env}
+    DB_USER: ${DB_USER:?Set DB_USER in .env}
+    DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     COLLECT_START_INDEX: ${COLLECT_START_INDEX:-1}
     COLLECT_END_INDEX: ${COLLECT_END_INDEX:-1000}
     SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
@@ -57,9 +57,9 @@ services:
     ports:
       - "${DB_PORT:-5432}:5432"
     environment:
-      POSTGRES_DB: ${DB_NAME:-bike_balance}
-      POSTGRES_USER: ${DB_USER:-bike_user}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-bike_password}
+      POSTGRES_DB: ${DB_NAME:?Set DB_NAME in .env}
+      POSTGRES_USER: ${DB_USER:?Set DB_USER in .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       TZ: Asia/Seoul
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -75,9 +75,9 @@ services:
     container_name: bike-balance-airflow-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${AIRFLOW_DB_NAME:-airflow}
-      POSTGRES_USER: ${AIRFLOW_DB_USER:-airflow}
-      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:-airflow}
+      POSTGRES_DB: ${AIRFLOW_DB_NAME:?Set AIRFLOW_DB_NAME in .env}
+      POSTGRES_USER: ${AIRFLOW_DB_USER:?Set AIRFLOW_DB_USER in .env}
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:?Set AIRFLOW_DB_PASSWORD in .env}
       TZ: Asia/Seoul
     volumes:
       - airflow_postgres_data:/var/lib/postgresql/data

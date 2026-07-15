@@ -11,25 +11,25 @@
 | DBMS | PostgreSQL + PostGIS |
 | Host | `localhost` |
 | Port | `5432` |
-| Database | `bike_balance` |
-| Username | `bike_user` |
-| Password | `bike_password` |
-| JDBC URL | `jdbc:postgresql://localhost:5432/bike_balance` |
+| Database | 로컬 `.env`의 `DB_NAME` |
+| Username | 로컬 `.env`의 `DB_USER` |
+| Password | 로컬 `.env`의 `DB_PASSWORD` |
+| JDBC URL | `jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}` |
 | Docker Image | `postgis/postgis:16-3.4` |
 
 Spring Boot 예시:
 
 ```properties
-spring.datasource.url=jdbc:postgresql://localhost:5432/bike_balance
-spring.datasource.username=bike_user
-spring.datasource.password=bike_password
+spring.datasource.url=jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}
+spring.datasource.username=${DB_USER}
+spring.datasource.password=${DB_PASSWORD}
 spring.datasource.driver-class-name=org.postgresql.Driver
 ```
 
 주의:
 
-- 위 비밀번호는 `.env.example`에 있는 로컬 개발용 예시값입니다.
-- 실제 서버/운영 DB 비밀번호는 별도 보안 채널로 공유해야 합니다.
+- DB 사용자와 비밀번호는 `.env`에만 저장하고, 별도 보안 채널로 공유해야 합니다.
+- `.env.example`에는 실제 접속값을 작성하지 않습니다.
 - `.env` 파일은 git에 올리지 않습니다.
 - 별도 PostGIS 컨테이너를 `5432` 포트로 동시에 띄우면 이 프로젝트 DB 컨테이너와 충돌할 수 있습니다.
 
@@ -221,9 +221,8 @@ ORDER BY forecast_target_at, station_id;
 ```text
 로컬 개발 DB는 PostgreSQL이고 접속 정보는 아래와 같습니다.
 
-- JDBC URL: jdbc:postgresql://localhost:5432/bike_balance
-- username: bike_user
-- password: bike_password
+- JDBC URL: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}
+- username/password: `DB_USER`, `DB_PASSWORD`를 별도 보안 채널로 전달
 - 백엔드 조회용 테이블: mart.latest_station_status
 - GIS 위치 컬럼: mart.latest_station_status.location
 - 예측 결과 테이블: prediction.station_demand_forecast

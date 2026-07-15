@@ -43,9 +43,9 @@ def get_settings() -> Settings:
         ),
         db_host=os.getenv("DB_HOST", "localhost"),
         db_port=_get_int_env("DB_PORT", 5432),
-        db_name=os.getenv("DB_NAME", "bike_balance"),
-        db_user=os.getenv("DB_USER", "bike_user"),
-        db_password=os.getenv("DB_PASSWORD", "bike_password"),
+        db_name=_get_required_env("DB_NAME"),
+        db_user=_get_required_env("DB_USER"),
+        db_password=_get_required_env("DB_PASSWORD"),
         collect_start_index=_get_int_env("COLLECT_START_INDEX", 1),
         collect_end_index=_get_int_env("COLLECT_END_INDEX", 1000),
     )
@@ -60,3 +60,11 @@ def _get_int_env(name: str, default: int) -> int:
         return int(value)
     except ValueError as exc:
         raise ValueError(f"{name} 환경변수는 정수여야 합니다. 현재 값: {value}") from exc
+
+
+def _get_required_env(name: str) -> str:
+    value = os.getenv(name)
+    if value is None or value.strip() == "":
+        raise ValueError(f"{name} 환경변수를 .env에 설정해야 합니다.")
+
+    return value

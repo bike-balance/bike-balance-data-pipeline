@@ -139,7 +139,7 @@ python -m src.quality.bike_status_quality_check
 수동 SQL 점검은 아래 명령으로 실행할 수 있습니다.
 
 ```powershell
-docker compose exec -T postgres psql -U bike_user -d bike_balance -f /docker-entrypoint-initdb.d/checks/001_bike_status_quality_checks.sql
+docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /docker-entrypoint-initdb.d/checks/001_bike_status_quality_checks.sql'
 ```
 
 품질 점검은 데이터를 변경하지 않고 조회만 수행합니다.
