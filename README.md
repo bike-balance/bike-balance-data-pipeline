@@ -128,6 +128,23 @@ python -m src.trip_od_main --date 2026-07-23
 python -m src.trip_od_main --start-date 2026-07-20 --end-date 2026-07-23
 ```
 
+2026년 1~6월처럼 과거 월별 ZIP으로 제공되는 기간은 월별 backfill 명령을 사용합니다. 월별 ZIP 안의 날짜별 CSV를 하루씩 처리하므로, 반년치 데이터를 한 번에 메모리에 올리지 않습니다.
+
+```powershell
+python -m src.trip_od_main --month 2026-01
+python -m src.trip_od_main --start-month 2026-01 --end-month 2026-06
+```
+
+월별 backfill은 과거 이력을 채우는 일회성 작업입니다. 7월 이후 신규 데이터는 `load_bike_trip_od` DAG가 일별 파일을 계속 적재합니다.
+
+이 저장소에서 실행한 2026년 1~6월 backfill에서는 서울시 원본 ZIP 안의 `2026-05-16`, `2026-05-17`, `2026-06-29`, `2026-06-30` CSV가 0행이었습니다. 이는 파이프라인이 만든 0건이 아니라 서울시가 빈 원본 파일을 제공한 경우이므로, 임의 데이터를 넣지 않고 원본 상태 그대로 남깁니다.
+
+`load_bike_trip_od` DAG는 `catchup=False`이므로, DAG를 켜기 전의 과거 7월 일별 파일을 자동으로 소급 적재하지 않습니다. 7월의 특정 기간도 채워야 하면 기존 일별 backfill 명령을 사용합니다.
+
+```powershell
+python -m src.trip_od_main --start-date 2026-07-01 --end-date 2026-07-31
+```
+
 서울시가 해당 날짜 파일을 아직 공개하지 않았다면 명확한 다운로드 오류가 발생합니다. 이 경우 조금 뒤 다시 실행하거나, 공개된 날짜를 `--date`로 지정합니다.
 
 ## Airflow DAG

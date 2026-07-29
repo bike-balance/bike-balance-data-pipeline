@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 import zipfile
+from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
@@ -24,12 +27,86 @@ SOURCE_COLUMNS = {
     "전체_이용_분",
     "전체_이용_거리",
 }
+SOURCE_DATE_PATTERN = re.compile(r"_(\d{8})\.csv$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class BikeTripOdSourceBatch:
+    source_file_date: date
+    source_file_name: str
+    rows: list[dict[str, str | None]]
 
 
 def fetch_bike_trip_od_rows(
     target_date: date,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
 ) -> list[dict[str, str | None]]:
+    return fetch_bike_trip_od_daily_batch(target_date, timeout).rows
+
+
+def fetch_bike_trip_od_daily_batch(
+    target_date: date,
+    timeout: int = DEFAULT_TIMEOUT_SECONDS,
+) -> BikeTripOdSourceBatch:
+    source_file_name = build_bike_trip_od_source_file_name(target_date)
+    content = _download_bike_trip_od_archive(
+        download_sequence=target_date.strftime("%y%m%d"),
+        target_label=target_date.isoformat(),
+        timeout=timeout,
+    )
+    rows = extract_bike_trip_od_rows(content)
+    return BikeTripOdSourceBatch(
+        source_file_date=target_date,
+        source_file_name=source_file_name,
+        rows=rows,
+    )
+
+
+def iter_bike_trip_od_monthly_batches(
+    target_month: date,
+    timeout: int = DEFAULT_TIMEOUT_SECONDS,
+) -> Iterator[BikeTripOdSourceBatch]:
+    normalized_month = _normalize_month(target_month)
+    source_file_name = build_bike_trip_od_monthly_source_file_name(normalized_month)
+    content = _download_bike_trip_od_archive(
+        download_sequence=normalized_month.strftime("%y%m"),
+        target_label=normalized_month.strftime("%Y-%m"),
+        timeout=timeout,
+    )
+
+    yield from _iter_monthly_batches(
+        content=content,
+        source_file_name=source_file_name,
+        target_month=normalized_month,
+    )
+
+
+def build_bike_trip_od_source_file_name(target_date: date) -> str:
+    return f"tpss_bcycl_od_statnhm_{target_date:%Y%m%d}.zip"
+
+
+def build_bike_trip_od_monthly_source_file_name(target_month: date) -> str:
+    normalized_month = _normalize_month(target_month)
+    return f"tpss_bcycl_od_statnhm_{normalized_month:%Y%m}.zip"
+
+
+def extract_bike_trip_od_rows(content: bytes) -> list[dict[str, str | None]]:
+    with _open_archive(content) as archive:
+        csv_entries = _get_csv_entries(archive)
+        if len(csv_entries) != 1:
+            raise RuntimeError(
+                "Bike trip OD daily ZIP must contain exactly one CSV file. "
+                f"found={len(csv_entries)}"
+            )
+
+        return _read_csv_rows(archive, csv_entries[0])
+
+
+def _download_bike_trip_od_archive(
+    download_sequence: str,
+    target_label: str,
+    timeout: int,
+) -> bytes:
     try:
         response = requests.get(
             TRIP_OD_DOWNLOAD_URL,
@@ -37,7 +114,7 @@ def fetch_bike_trip_od_rows(
                 "useCache": "false",
                 "infId": TRIP_OD_DATASET_ID,
                 "seqNo": "",
-                "seq": target_date.strftime("%y%m%d"),
+                "seq": download_sequence,
                 "infSeq": "1",
             },
             timeout=timeout,
@@ -45,46 +122,91 @@ def fetch_bike_trip_od_rows(
         response.raise_for_status()
     except requests.Timeout as exc:
         raise RuntimeError(
-            f"Bike trip OD download timed out. target_date={target_date.isoformat()}"
+            f"Bike trip OD download timed out. target={target_label}"
         ) from exc
     except requests.HTTPError as exc:
         status_code = exc.response.status_code if exc.response is not None else "unknown"
         raise RuntimeError(
             "Bike trip OD download failed. "
-            f"target_date={target_date.isoformat()}, status={status_code}"
+            f"target={target_label}, status={status_code}"
         ) from exc
     except requests.RequestException as exc:
         raise RuntimeError(f"Bike trip OD network error. {exc}") from exc
 
-    return extract_bike_trip_od_rows(response.content)
+    return response.content
 
 
-def build_bike_trip_od_source_file_name(target_date: date) -> str:
-    return f"tpss_bcycl_od_statnhm_{target_date:%Y%m%d}.zip"
+def _iter_monthly_batches(
+    content: bytes,
+    source_file_name: str,
+    target_month: date,
+) -> Iterator[BikeTripOdSourceBatch]:
+    with _open_archive(content) as archive:
+        csv_entries = _get_csv_entries(archive)
+        if not csv_entries:
+            raise RuntimeError("Bike trip OD monthly ZIP does not contain CSV files.")
+
+        dated_entries = sorted(
+            (
+                (_extract_source_file_date(entry.filename), entry)
+                for entry in csv_entries
+            ),
+            key=lambda item: item[0],
+        )
+
+        for source_file_date, entry in dated_entries:
+            if source_file_date.year != target_month.year or source_file_date.month != target_month.month:
+                raise RuntimeError(
+                    "Bike trip OD monthly ZIP contains a CSV outside the requested month. "
+                    f"requested={target_month:%Y-%m}, csv={entry.filename}"
+                )
+
+            yield BikeTripOdSourceBatch(
+                source_file_date=source_file_date,
+                source_file_name=source_file_name,
+                rows=_read_csv_rows(archive, entry),
+            )
 
 
-def extract_bike_trip_od_rows(content: bytes) -> list[dict[str, str | None]]:
+def _open_archive(content: bytes) -> zipfile.ZipFile:
     try:
-        archive = zipfile.ZipFile(io.BytesIO(content))
+        return zipfile.ZipFile(io.BytesIO(content))
     except zipfile.BadZipFile as exc:
         raise RuntimeError(
             "Bike trip OD source did not return a valid ZIP file. "
-            "The target date may not be published yet."
+            "The target date or month may not be published yet."
         ) from exc
 
-    with archive:
-        csv_entries = [
-            entry
-            for entry in archive.infolist()
-            if not entry.is_dir() and entry.filename.lower().endswith(".csv")
-        ]
-        if len(csv_entries) != 1:
-            raise RuntimeError(
-                "Bike trip OD ZIP must contain exactly one CSV file. "
-                f"found={len(csv_entries)}"
-            )
 
-        return _read_csv_rows(archive, csv_entries[0])
+def _get_csv_entries(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
+    return [
+        entry
+        for entry in archive.infolist()
+        if not entry.is_dir() and entry.filename.lower().endswith(".csv")
+    ]
+
+
+def _extract_source_file_date(file_name: str) -> date:
+    match = SOURCE_DATE_PATTERN.search(file_name)
+    if match is None:
+        raise RuntimeError(
+            "Bike trip OD CSV file name does not include a YYYYMMDD date. "
+            f"file_name={file_name}"
+        )
+
+    try:
+        return date.fromisoformat(
+            f"{match.group(1)[:4]}-{match.group(1)[4:6]}-{match.group(1)[6:]}"
+        )
+    except ValueError as exc:
+        raise RuntimeError(
+            "Bike trip OD CSV file name contains an invalid date. "
+            f"file_name={file_name}"
+        ) from exc
+
+
+def _normalize_month(value: date) -> date:
+    return value.replace(day=1)
 
 
 def _read_csv_rows(

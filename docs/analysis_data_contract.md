@@ -27,6 +27,19 @@
 
 중복 방지 키는 `(station_id, demand_at)`입니다. 같은 날짜를 재실행해도 mart는 upsert됩니다.
 
+## 적재 범위와 backfill
+
+- 2026년 1~6월: 서울시 월별 ZIP을 한 번 backfill합니다. 월별 ZIP 내부의 날짜별 CSV를 순차 처리합니다.
+- 2026년 7월 이후: Airflow `load_bike_trip_od` DAG가 매일 실행일 기준 5일 전 일별 파일을 적재합니다.
+- 월별 ZIP의 특정 날짜 CSV가 0행일 수 있습니다. 2026년 1~6월 backfill에서는 `2026-05-16`, `2026-05-17`, `2026-06-29`, `2026-06-30`이 이 경우였습니다. 원본 데이터가 없는 날짜로 별도 확인하며, 임의로 0이 아닌 값으로 보정하지 않습니다.
+- 일별 Airflow DAG는 `catchup=False`입니다. 따라서 DAG 활성화 전의 과거 7월 데이터가 필요하면 일별 backfill 명령으로 명시적으로 적재합니다.
+
+월별 재적재 명령:
+
+```powershell
+python -m src.trip_od_main --start-month 2026-01 --end-month 2026-06
+```
+
 ## 원본과 정제 단계
 
 | 단계 | 테이블 | 역할 |
