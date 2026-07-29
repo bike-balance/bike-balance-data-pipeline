@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS raw.bike_station_status (
     station_name VARCHAR(200),
     parking_bike_count INTEGER,
     rack_count INTEGER,
-    rack_rate NUMERIC(5, 2),
+    rack_rate NUMERIC(7, 2),
     latitude DOUBLE PRECISION,
     longitude DOUBLE PRECISION,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP

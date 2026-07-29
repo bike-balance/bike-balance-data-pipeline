@@ -23,6 +23,8 @@
 | `mart` | 분석/백엔드 조회용 가공 데이터 |
 | `prediction` | 예측 결과 및 재배치 추천 결과 |
 
+현재 상태 데이터는 10분마다 수집되는 마지막 수집 시점 기준 준실시간 최신 상태입니다. 초 단위 실시간 조회는 백엔드의 서울시 API fallback 책임이며, pipeline mart를 실시간 데이터로 표현하지 않습니다.
+
 ## 초기 생성 SQL
 
 ```sql
@@ -45,7 +47,7 @@ CREATE TABLE IF NOT EXISTS raw.bike_station_status (
     station_name VARCHAR(200),
     parking_bike_count INTEGER,
     rack_count INTEGER,
-    rack_rate NUMERIC(5, 2),
+    rack_rate NUMERIC(7, 2),
     latitude DOUBLE PRECISION,
     longitude DOUBLE PRECISION,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -77,7 +79,7 @@ CREATE TABLE IF NOT EXISTS staging.bike_station_status_cleaned (
     station_name VARCHAR(200),
     parking_bike_count INTEGER CHECK (parking_bike_count IS NULL OR parking_bike_count >= 0),
     rack_count INTEGER CHECK (rack_count IS NULL OR rack_count >= 0),
-    rack_rate NUMERIC(5, 2) CHECK (rack_rate IS NULL OR rack_rate >= 0),
+    rack_rate NUMERIC(7, 2) CHECK (rack_rate IS NULL OR rack_rate >= 0),
     latitude DOUBLE PRECISION CHECK (latitude IS NULL OR latitude BETWEEN -90 AND 90),
     longitude DOUBLE PRECISION CHECK (longitude IS NULL OR longitude BETWEEN -180 AND 180),
     is_valid BOOLEAN DEFAULT TRUE,
@@ -111,7 +113,7 @@ CREATE TABLE IF NOT EXISTS mart.latest_station_status (
     station_name VARCHAR(200),
     parking_bike_count INTEGER CHECK (parking_bike_count IS NULL OR parking_bike_count >= 0),
     rack_count INTEGER CHECK (rack_count IS NULL OR rack_count >= 0),
-    rack_rate NUMERIC(5, 2) CHECK (rack_rate IS NULL OR rack_rate >= 0),
+    rack_rate NUMERIC(7, 2) CHECK (rack_rate IS NULL OR rack_rate >= 0),
     latitude DOUBLE PRECISION CHECK (latitude IS NULL OR latitude BETWEEN -90 AND 90),
     longitude DOUBLE PRECISION CHECK (longitude IS NULL OR longitude BETWEEN -180 AND 180),
     collected_at TIMESTAMP NOT NULL,
@@ -148,6 +150,54 @@ CREATE INDEX IF NOT EXISTS idx_latest_station_status_location
     USING GIST (location);
 ```
 
+## raw.bike_trip_od_5min
+
+서울시 5분 단위 대여소별 출발지/도착지 승객수 ZIP의 원문을 보존합니다. `source_file_date`, `source_file_name`, `source_row_number`은 같은 원본 파일을 다시 적재해도 중복되지 않게 하는 추적 키입니다.
+
+| 컬럼 | 설명 |
+| --- | --- |
+| `source_file_date` | 다운로드 대상 원본 파일 날짜 |
+| `source_date_raw` | CSV의 `기준_날짜` 원문 |
+| `aggregation_basis_raw` | CSV의 `집계_기준` 원문. 출발시간 또는 도착시간 |
+| `time_slot_raw` | CSV의 `기준_시간대` 원문 |
+| `origin_station_id`, `origin_station_name` | 시작 대여소 ID와 이름 |
+| `destination_station_id`, `destination_station_name` | 종료 대여소 ID와 이름 |
+| `passenger_count_raw` | CSV의 `전체_건수` 원문 |
+| `loaded_at` | DB 적재 시각 |
+
+## staging.bike_trip_od_cleaned
+
+raw 원문을 분석 가능한 타입으로 바꾸고 유효성 결과를 남깁니다. 유효하지 않은 데이터도 원인 확인을 위해 staging에 보존하고 `is_valid = FALSE`와 `validation_message`로 표시합니다.
+
+| 컬럼 | 설명 |
+| --- | --- |
+| `raw_id` | 원본 raw 행 참조. 한 raw 행당 하나의 staging 행 |
+| `source_date` | 원본 날짜를 `DATE`로 변환한 값 |
+| `demand_at` | 날짜와 시간대를 합친 5분 집계 시각 |
+| `aggregation_type` | `departure` 또는 `arrival` |
+| `passenger_count` | 숫자로 변환한 승객 수 |
+| `is_valid`, `validation_message` | 결측, 시간 형식, 음수 승객 수 검증 결과 |
+
+## mart.station_demand_5min
+
+분석 및 예측 학습용 대여소별 5분 수요 테이블입니다. 백엔드의 현재 상태 API는 이 테이블을 사용하지 않습니다.
+
+```sql
+CREATE TABLE IF NOT EXISTS mart.station_demand_5min (
+    station_id VARCHAR(50) NOT NULL,
+    station_name VARCHAR(200),
+    demand_at TIMESTAMP NOT NULL,
+    rental_count INTEGER NOT NULL DEFAULT 0,
+    return_count INTEGER NOT NULL DEFAULT 0,
+    net_bike_change INTEGER NOT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (station_id, demand_at)
+);
+```
+
+`net_bike_change`은 `return_count - rental_count`이며, 테이블 제약조건으로 이 계산식을 확인합니다. `(station_id, demand_at)` 기본 키를 기준으로 upsert하므로 같은 날짜를 재실행해도 중복 행이 생기지 않습니다.
+
 ## prediction.station_demand_forecast
 
 대여소별 미래 대여 가능 자전거 수 예측 결과를 저장합니다.
@@ -166,7 +216,7 @@ CREATE TABLE IF NOT EXISTS prediction.station_demand_forecast (
         predicted_parking_bike_count IS NULL
         OR predicted_parking_bike_count >= 0
     ),
-    predicted_rack_rate NUMERIC(5, 2) CHECK (
+    predicted_rack_rate NUMERIC(7, 2) CHECK (
         predicted_rack_rate IS NULL
         OR predicted_rack_rate >= 0
     ),

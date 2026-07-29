@@ -1,83 +1,73 @@
 # Backend Data Contract
 
-이 문서는 백엔드 팀과 공유할 따릉이 데이터 파이프라인의 DB 접속 정보와 컬럼 계약을 정리한 문서입니다.
+이 문서는 백엔드와 데이터 파이프라인 사이의 조회 책임을 정리합니다. 실제 API 키, DB 비밀번호, 개인 `.env` 값은 문서와 Git에 작성하지 않습니다.
 
-실제 API KEY, 실제 DB 비밀번호, 개인 `.env` 파일 내용은 공유하지 않습니다. 아래 DB 정보는 로컬 개발 Docker PostgreSQL/PostGIS 기준입니다.
+## 책임 경계
 
-## 로컬 개발 DB 접속 정보
-
-| 항목 | 값 |
+| 담당 | 책임 |
 | --- | --- |
-| DBMS | PostgreSQL + PostGIS |
-| Host | `localhost` |
-| Port | `5432` |
-| Database | 로컬 `.env`의 `DB_NAME` |
-| Username | 로컬 `.env`의 `DB_USER` |
-| Password | 로컬 `.env`의 `DB_PASSWORD` |
-| JDBC URL | `jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}` |
-| Docker Image | `postgis/postgis:16-3.4` |
+| 데이터 파이프라인 | 서울시 데이터 수집, raw/staging/mart/prediction 적재, 이력 관리 |
+| 백엔드 | 지도/대여소 상세 API, 사용자 기능, Redis 캐시, 최신성 판단과 fallback 응답 |
 
-Spring Boot 예시:
+백엔드는 pipeline의 raw, staging, mart 테이블에 직접 적재하지 않습니다. 서울시 API fallback으로 받은 데이터도 백엔드 응답에만 사용하고, DB 적재 책임은 데이터 파이프라인에 둡니다.
 
-```properties
-spring.datasource.url=jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}
-spring.datasource.username=${DB_USER}
-spring.datasource.password=${DB_PASSWORD}
-spring.datasource.driver-class-name=org.postgresql.Driver
+## 현재 상태 조회 계약
+
+기본 조회 테이블은 `mart.latest_station_status`입니다. 이 데이터는 10분 주기로 적재되는 **마지막 수집 시점 기준 준실시간 최신 상태**이며, 초 단위 실시간 데이터가 아닙니다.
+
+1. 백엔드는 `mart.latest_station_status`를 먼저 조회합니다.
+2. `collected_at`이 현재 시각 기준 15분 이내이면 mart 데이터를 응답합니다.
+3. mart 데이터가 없거나 15분보다 오래되면 백엔드가 서울시 `bikeList` API를 직접 호출해 fallback 응답을 만듭니다.
+4. fallback 성공 결과는 응답에만 사용합니다. `raw`, `staging`, `mart`에 직접 쓰지 않습니다.
+5. fallback도 실패하면 마지막 mart 데이터를 `stale=true`로 응답하는 정책은 백엔드에서 별도로 결정합니다.
+
+최신성 확인 예시:
+
+```sql
+SELECT
+    station_id,
+    station_name,
+    parking_bike_count,
+    rack_count,
+    rack_rate,
+    latitude,
+    longitude,
+    collected_at,
+    collected_at >= CURRENT_TIMESTAMP - INTERVAL '15 minutes' AS is_fresh
+FROM mart.latest_station_status
+ORDER BY station_id;
 ```
 
-주의:
+권장 응답 필드:
 
-- DB 사용자와 비밀번호는 `.env`에만 저장하고, 별도 보안 채널로 공유해야 합니다.
-- `.env.example`에는 실제 접속값을 작성하지 않습니다.
-- `.env` 파일은 git에 올리지 않습니다.
-- 별도 PostGIS 컨테이너를 `5432` 포트로 동시에 띄우면 이 프로젝트 DB 컨테이너와 충돌할 수 있습니다.
-
-## 스키마 역할
-
-| Schema | 역할 |
+| 필드 | 설명 |
 | --- | --- |
-| `raw` | 외부 API에서 수집한 원천 데이터를 저장 |
-| `staging` | raw 데이터를 정제하는 중간 영역 |
-| `mart` | 백엔드/분석에서 조회하기 좋은 가공 테이블 영역 |
-| `prediction` | 예측 결과와 재배치 추천 결과 저장 |
+| `collected_at` | mart 수집 시각 또는 fallback API 응답 시각 |
+| `data_source` | `mart` 또는 `seoul_api_fallback` |
+| `stale` | 선택 필드. 오래된 mart 데이터를 대체 응답할 때 `true` |
 
-현재 초기 적재 확인은 `raw.bike_station_status`를 기준으로 할 수 있습니다.
-백엔드 조회용 기본 테이블은 `mart.latest_station_status`입니다.
-예측 기능을 붙일 때는 `prediction.station_demand_forecast`와 `prediction.station_rebalance_recommendation`을 별도 조회 테이블로 사용합니다.
-예측 결과 적재는 `src/loaders/prediction_loader.py`의 loader 함수에서 담당합니다.
-현재 baseline 예측은 `mart.latest_station_status`의 최신 값을 10분 뒤 예측값으로 그대로 저장하는 기준 예측입니다.
-현재 baseline 재배치 추천은 예측 자전거 수와 예측 거치율 기준으로 `ADD_BIKES`, `REMOVE_BIKES`, `HOLD`를 저장합니다.
-
-## 현재 공유 테이블
+## 조회 테이블과 컬럼
 
 | 항목 | 값 |
 | --- | --- |
-| Schema | `mart` |
-| Table | `latest_station_status` |
-| Full table name | `mart.latest_station_status` |
-| 의미 | 대여소별 마지막 수집 시점 기준 최신 상태 |
+| 기본 테이블 | `mart.latest_station_status` |
+| 보조 위치 컬럼 | `location GEOMETRY(Point, 4326)` |
+| 시간 기준 | `collected_at` |
+| 대여소 기준 | `station_id` |
 
-참고: raw 적재 검증이나 원본 추적이 필요하면 `raw.bike_station_status`를 확인합니다.
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| `station_id` | `VARCHAR(50)` | 따릉이 대여소 ID |
+| `station_name` | `VARCHAR(200)` | 대여소 이름 |
+| `parking_bike_count` | `INTEGER` | 마지막 수집 시점의 대여 가능 자전거 수 |
+| `rack_count` | `INTEGER` | 거치대 수 |
+| `rack_rate` | `NUMERIC(7,2)` | 거치율 또는 공유 비율 |
+| `latitude` | `DOUBLE PRECISION` | 위도 |
+| `longitude` | `DOUBLE PRECISION` | 경도 |
+| `collected_at` | `TIMESTAMP` | pipeline 수집 시각 |
+| `updated_at` | `TIMESTAMP` | mart 갱신 시각 |
 
-## 컬럼 계약
-
-아래 컬럼명은 백엔드, 분석, 데이터 파이프라인 간 계약이므로 협의 없이 변경하지 않습니다.
-
-| 컬럼명 | 타입 | 설명 | 백엔드 사용 여부 |
-| --- | --- | --- | --- |
-| `collected_at` | `TIMESTAMP` | 데이터 수집 실행 시각 | 필수 |
-| `station_id` | `VARCHAR(50)` | 따릉이 대여소 ID | 필수 |
-| `station_name` | `VARCHAR(200)` | 따릉이 대여소 이름 | 필수 |
-| `parking_bike_count` | `INTEGER` | 현재 대여 가능한 자전거 수 | 필수 |
-| `rack_count` | `INTEGER` | 거치대 총 개수 | 필수 |
-| `rack_rate` | `NUMERIC(5,2)` | 거치율 또는 공유 비율 | 필수 |
-| `latitude` | `DOUBLE PRECISION` | 대여소 위도 | 필수 |
-| `longitude` | `DOUBLE PRECISION` | 대여소 경도 | 필수 |
-| `location` | `GEOMETRY(Point,4326)` | PostGIS 위치 좌표 | 선택 |
-| `updated_at` | `TIMESTAMP` | mart 테이블 갱신 시각 | 선택 |
-
-백엔드에서 우선 사용하면 좋은 핵심 컬럼:
+아래 이름은 데이터 파이프라인, 백엔드, 분석 사이의 계약입니다.
 
 ```text
 station_id
@@ -90,156 +80,26 @@ longitude
 collected_at
 ```
 
-## 샘플 조회 쿼리
+## 분석용 수요 테이블
 
-전체 대여소 최신 상태 조회:
+`mart.station_demand_5min`은 대여/반납 분석과 예측 학습용입니다. 서울시 원본이 약 5일 지연되므로, 지도 API의 현재 상태를 이 테이블로 응답하지 않습니다.
 
-```sql
-SELECT
-    station_id,
-    station_name,
-    parking_bike_count,
-    rack_count,
-    rack_rate,
-    latitude,
-    longitude,
-    collected_at
-FROM mart.latest_station_status
-ORDER BY station_id;
-```
+| 컬럼 | 설명 |
+| --- | --- |
+| `station_id`, `station_name` | 대여소 식별 정보 |
+| `demand_at` | 5분 집계 시각 |
+| `rental_count` | 해당 시각 대여 건수 |
+| `return_count` | 해당 시각 반납 건수 |
+| `net_bike_change` | `return_count - rental_count` |
 
-특정 대여소의 최근 상태 조회:
+## 로컬 개발 DB
 
-```sql
-SELECT
-    station_id,
-    station_name,
-    parking_bike_count,
-    rack_count,
-    rack_rate,
-    latitude,
-    longitude,
-    collected_at
-FROM mart.latest_station_status
-WHERE station_id = 'ST-10';
-```
+| 항목 | 값 |
+| --- | --- |
+| DBMS | PostgreSQL + PostGIS |
+| Host/Port | 개인 `.env`의 `DB_HOST`, `DB_PORT` |
+| Database/User/Password | 개인 `.env`의 `DB_NAME`, `DB_USER`, `DB_PASSWORD` |
+| JDBC URL | `jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}` |
+| Docker Image | `postgis/postgis:16-3.4` |
 
-raw 기준 임시 지도 마커용 최소 컬럼:
-
-```sql
-SELECT
-    station_id,
-    station_name,
-    parking_bike_count,
-    rack_count,
-    latitude,
-    longitude
-FROM raw.bike_station_status
-WHERE collected_at = (
-    SELECT MAX(collected_at)
-    FROM raw.bike_station_status
-);
-```
-
-mart 기준 지도 마커용 최소 컬럼:
-
-```sql
-SELECT
-    station_id,
-    station_name,
-    parking_bike_count,
-    rack_count,
-    latitude,
-    longitude
-FROM mart.latest_station_status;
-```
-
-mart 기준 PostGIS 위치 컬럼 조회:
-
-```sql
-SELECT
-    station_id,
-    station_name,
-    parking_bike_count,
-    rack_count,
-    latitude,
-    longitude,
-    ST_AsText(location) AS location_wkt
-FROM mart.latest_station_status;
-```
-
-특정 좌표 주변 대여소 조회 예시:
-
-```sql
-SELECT
-    station_id,
-    station_name,
-    parking_bike_count,
-    ST_Distance(
-        location::geography,
-        ST_SetSRID(ST_MakePoint(126.9780, 37.5665), 4326)::geography
-    ) AS distance_meters
-FROM mart.latest_station_status
-WHERE location IS NOT NULL
-ORDER BY distance_meters
-LIMIT 20;
-```
-
-예측 결과 조회 예시:
-
-```sql
-SELECT
-    station_id,
-    station_name,
-    forecast_target_at,
-    predicted_parking_bike_count,
-    predicted_rack_rate,
-    model_name,
-    model_version
-FROM prediction.station_demand_forecast
-WHERE forecast_target_at >= CURRENT_TIMESTAMP
-ORDER BY forecast_target_at, station_id;
-```
-
-재배치 추천 조회 예시:
-
-```sql
-SELECT
-    station_id,
-    station_name,
-    recommendation_type,
-    recommended_bike_count,
-    reason,
-    forecast_target_at
-FROM prediction.station_rebalance_recommendation
-WHERE forecast_target_at >= CURRENT_TIMESTAMP
-ORDER BY forecast_target_at, station_id;
-```
-
-## 백엔드에 전달할 요약 메시지
-
-```text
-로컬 개발 DB는 PostgreSQL이고 접속 정보는 아래와 같습니다.
-
-- JDBC URL: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}
-- username/password: `DB_USER`, `DB_PASSWORD`를 별도 보안 채널로 전달
-- 백엔드 조회용 테이블: mart.latest_station_status
-- GIS 위치 컬럼: mart.latest_station_status.location
-- 예측 결과 테이블: prediction.station_demand_forecast
-- 재배치 추천 테이블: prediction.station_rebalance_recommendation
-- 원본 확인용 테이블: raw.bike_station_status
-
-우선 백엔드에서 사용할 컬럼은 아래 8개입니다.
-
-- station_id
-- station_name
-- parking_bike_count
-- rack_count
-- rack_rate
-- latitude
-- longitude
-- collected_at
-
-이 컬럼명은 데이터 파이프라인/백엔드/분석 간 계약이라 임의 변경하지 않는 방향입니다.
-실제 운영 DB 비밀번호나 API KEY는 문서/깃에 올리지 않고 별도 보안 채널로 공유해야 합니다.
-```
+로컬 접속 값은 별도 보안 채널로만 공유합니다.

@@ -17,7 +17,10 @@ class Settings:
     db_user: str
     db_password: str
     collect_start_index: int
-    collect_end_index: int
+    collect_page_size: int
+    collect_max_pages: int
+    trip_od_delay_days: int
+    trip_od_request_timeout_seconds: int
 
     @property
     def database_url(self) -> str:
@@ -47,7 +50,13 @@ def get_settings() -> Settings:
         db_user=_get_required_env("DB_USER"),
         db_password=_get_required_env("DB_PASSWORD"),
         collect_start_index=_get_int_env("COLLECT_START_INDEX", 1),
-        collect_end_index=_get_int_env("COLLECT_END_INDEX", 1000),
+        collect_page_size=_get_int_env("COLLECT_PAGE_SIZE", 1000),
+        collect_max_pages=_get_int_env("COLLECT_MAX_PAGES", 50),
+        trip_od_delay_days=_get_int_env("TRIP_OD_DELAY_DAYS", 5),
+        trip_od_request_timeout_seconds=_get_int_env(
+            "TRIP_OD_REQUEST_TIMEOUT_SECONDS",
+            60,
+        ),
     )
 
 
@@ -59,12 +68,12 @@ def _get_int_env(name: str, default: int) -> int:
     try:
         return int(value)
     except ValueError as exc:
-        raise ValueError(f"{name} 환경변수는 정수여야 합니다. 현재 값: {value}") from exc
+        raise ValueError(f"{name} must be an integer. current value: {value}") from exc
 
 
 def _get_required_env(name: str) -> str:
     value = os.getenv(name)
     if value is None or value.strip() == "":
-        raise ValueError(f"{name} 환경변수를 .env에 설정해야 합니다.")
+        raise ValueError(f"{name} must be configured in .env.")
 
     return value

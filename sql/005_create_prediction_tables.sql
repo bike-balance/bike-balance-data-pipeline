@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS prediction.station_demand_forecast (
         predicted_parking_bike_count IS NULL
         OR predicted_parking_bike_count >= 0
     ),
-    predicted_rack_rate NUMERIC(5, 2) CHECK (
+    predicted_rack_rate NUMERIC(7, 2) CHECK (
         predicted_rack_rate IS NULL
         OR predicted_rack_rate >= 0
     ),
