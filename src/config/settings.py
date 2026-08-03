@@ -21,6 +21,10 @@ class Settings:
     collect_max_pages: int
     trip_od_delay_days: int
     trip_od_request_timeout_seconds: int
+    kma_asos_api_key: str
+    kma_asos_api_base_url: str
+    kma_asos_station_id: str
+    weather_request_timeout_seconds: int
 
     @property
     def database_url(self) -> str:
@@ -55,6 +59,16 @@ def get_settings() -> Settings:
         trip_od_delay_days=_get_int_env("TRIP_OD_DELAY_DAYS", 5),
         trip_od_request_timeout_seconds=_get_int_env(
             "TRIP_OD_REQUEST_TIMEOUT_SECONDS",
+            60,
+        ),
+        kma_asos_api_key=os.getenv("KMA_ASOS_API_KEY", ""),
+        kma_asos_api_base_url=os.getenv(
+            "KMA_ASOS_API_BASE_URL",
+            "https://apis.data.go.kr/1360000/AsosHourlyInfoService/getWthrDataList",
+        ),
+        kma_asos_station_id=os.getenv("KMA_ASOS_STATION_ID", "108"),
+        weather_request_timeout_seconds=_get_int_env(
+            "WEATHER_REQUEST_TIMEOUT_SECONDS",
             60,
         ),
     )

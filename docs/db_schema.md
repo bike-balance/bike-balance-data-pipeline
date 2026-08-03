@@ -198,6 +198,34 @@ CREATE TABLE IF NOT EXISTS mart.station_demand_5min (
 
 `net_bike_change`은 `return_count - rental_count`이며, 테이블 제약조건으로 이 계산식을 확인합니다. `(station_id, demand_at)` 기본 키를 기준으로 upsert하므로 같은 날짜를 재실행해도 중복 행이 생기지 않습니다.
 
+## 서울 시간별 관측 날씨 테이블
+
+기상청 ASOS 시간자료를 서울 지점 `108` 기준으로 적재합니다.
+
+| 단계 | 테이블 | 역할 |
+| --- | --- | --- |
+| raw | `raw.seoul_weather_hourly` | API의 관측시각, 지점, 기온, 강수, 습도, 풍속, 신적설, 현상번호 원문 보존 |
+| staging | `staging.seoul_weather_hourly_cleaned` | 숫자·정각 변환과 유효성 검사 결과 보존 |
+| mart | `mart.seoul_weather_hourly` | 수요 분석과 모델 학습용 서울 시간별 관측 날씨 |
+
+```sql
+CREATE TABLE IF NOT EXISTS mart.seoul_weather_hourly (
+    weather_at TIMESTAMP NOT NULL,
+    weather_station_id VARCHAR(20) NOT NULL,
+    temperature_c DOUBLE PRECISION,
+    precipitation_mm DOUBLE PRECISION,
+    humidity_pct DOUBLE PRECISION,
+    wind_speed_mps DOUBLE PRECISION,
+    snowfall_cm DOUBLE PRECISION,
+    weather_condition VARCHAR(100),
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (weather_station_id, weather_at)
+);
+```
+
+`weather_at`은 Asia/Seoul 기준의 timezone 정보 없는 로컬 시각입니다. `(weather_station_id, weather_at)` 기본 키로 동일 시간 재실행 시 중복을 방지합니다.
+
 ## prediction.station_demand_forecast
 
 대여소별 미래 대여 가능 자전거 수 예측 결과를 저장합니다.

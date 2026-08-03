@@ -37,6 +37,22 @@
 
 공식 원본: [서울시 공공자전거 따릉이 대여소별 대여/반납 승객수 정보](https://data.seoul.go.kr/dataList/OA-21229/F/1/datasetView.do)
 
+### 3. 분석용 서울 시간별 관측 날씨 파이프라인
+
+```text
+기상청 ASOS 시간자료 API, 서울 지점 108
+  -> raw.seoul_weather_hourly
+  -> staging.seoul_weather_hourly_cleaned
+  -> mart.seoul_weather_hourly
+```
+
+- 시간대별 수요 분석과 예측 모델 학습에 사용하는 과거 관측 날씨입니다.
+- `weather_at`은 Asia/Seoul 기준 정각이며 수요의 `DATE_TRUNC('hour', demand_at)`과 연결합니다.
+- 강수량과 신적설 결측은 `NULL`로 보존하고, 원본이 명시적으로 `0`일 때만 `0.0`으로 적재합니다.
+- 예보 날씨는 이번 파이프라인에 포함하지 않습니다.
+
+공식 원본: [기상청 지상(종관, ASOS) 시간자료 조회서비스](https://www.data.go.kr/en/data/15057210/openapi.do)
+
 ## 주요 폴더
 
 ```text
@@ -47,6 +63,7 @@ src/
   quality/      # 데이터 품질 점검 코드
   main.py       # 대여소 현재 상태 파이프라인 진입점
   trip_od_main.py # 대여/반납 수요 파이프라인 진입점
+  weather_main.py # 서울 시간별 관측 날씨 파이프라인 진입점
 dags/           # Airflow DAG
 sql/            # 스키마, 테이블, 품질 점검 SQL
 docs/           # 백엔드/분석/DB 협업 계약 문서
@@ -79,6 +96,10 @@ Copy-Item .env.example .env
 | `COLLECT_MAX_PAGES` | 비정상 응답 시 무한 반복을 막는 최대 페이지 수 |
 | `TRIP_OD_DELAY_DAYS` | 대여/반납 원본의 기본 지연 일수. 기본값 `5` |
 | `TRIP_OD_REQUEST_TIMEOUT_SECONDS` | 대여/반납 ZIP 다운로드 제한 시간 |
+| `KMA_ASOS_API_KEY` | 공공데이터포털에서 발급받은 ASOS 시간자료 일반 인증키(Decoding) |
+| `KMA_ASOS_API_BASE_URL` | 기상청 ASOS 시간자료 API 주소 |
+| `KMA_ASOS_STATION_ID` | 서울 대표 ASOS 지점 번호. 기본값 `108` |
+| `WEATHER_REQUEST_TIMEOUT_SECONDS` | ASOS API 요청 제한 시간 |
 
 `.env`에는 실제 API 키와 비밀번호가 들어가므로 Git에 올리지 않습니다.
 
@@ -94,6 +115,7 @@ DB 컨테이너를 처음 만들 때 `sql/`의 초기화 SQL이 자동 실행됩
 ```powershell
 docker compose exec -T postgres psql -U <DB_USER> -d <DB_NAME> -f /docker-entrypoint-initdb.d/008_create_bike_trip_od_tables.sql
 docker compose exec -T postgres psql -U <DB_USER> -d <DB_NAME> -f /docker-entrypoint-initdb.d/009_expand_rack_rate_precision.sql
+docker compose exec -T postgres psql -U <DB_USER> -d <DB_NAME> -f /docker-entrypoint-initdb.d/010_create_seoul_weather_tables.sql
 ```
 
 `<DB_USER>`, `<DB_NAME>`에는 개인 `.env`에 설정한 값을 넣습니다.
@@ -149,12 +171,31 @@ python -m src.trip_od_main --start-date 2026-07-01 --end-date 2026-07-31
 
 대상 날짜는 `TRIP_OD_DELAY_DAYS` 환경변수로 결정합니다. 서울시의 실제 공개 시점이 계속 늦어지면 운영 환경의 이 값을 조정한 뒤 Airflow 컨테이너를 다시 생성합니다. ZIP이 아닌 응답 중 HTML은 미공개 파일로 처리하지만, 인증 오류, 서버 오류, 손상된 ZIP, 기타 형식 오류는 각각 실패 원인을 구분해 기록합니다.
 
+### 서울 시간별 관측 날씨 적재
+
+기본 실행은 기상청에서 제공 가능한 전날(D-1) 서울 지점 `108` 자료를 적재합니다.
+
+```powershell
+python -m src.weather_main
+```
+
+특정 날짜 또는 기간을 다시 적재할 수 있습니다.
+
+```powershell
+python -m src.weather_main --date 2026-03-01
+$weatherEndDate = (Get-Date).AddDays(-1).ToString("yyyy-MM-dd")
+python -m src.weather_main --start-date 2026-01-01 --end-date $weatherEndDate
+```
+
+같은 날짜를 다시 실행해도 `(weather_station_id, weather_at)` 기준으로 mart가 갱신되며 raw와 staging에 중복 행이 추가되지 않습니다. 기상청 원본의 빈 강수량은 비가 오지 않았다는 뜻으로 단정하지 않고 `NULL`로 유지합니다.
+
 ## Airflow DAG
 
 | DAG | 실행 주기 | 역할 |
 | --- | --- | --- |
 | `collect_bike_status` | 10분마다 | 서울 전체 대여소의 준실시간 최신 상태 수집 |
 | `load_bike_trip_od` | 매일 03:00 | 실행일 기준 5일 전 5분 단위 대여/반납 수요 적재 |
+| `load_seoul_weather` | 매일 05:30 | 전날 서울 ASOS 시간별 관측 날씨 적재 |
 
 Airflow 컨테이너를 실행한 뒤 DAG를 unpause하면 됩니다. 수동 날짜 적재와 backfill은 위의 Python 명령으로 실행합니다.
 
@@ -163,6 +204,7 @@ Airflow 컨테이너를 실행한 뒤 DAG를 unpause하면 됩니다. 수동 날
 ```powershell
 python -m src.quality.bike_status_quality_check
 python -m src.quality.bike_trip_od_quality_check --date 2026-07-23
+python -m src.quality.seoul_weather_quality_check --date 2026-03-01
 ```
 
 SQL로도 확인할 수 있습니다.
@@ -170,9 +212,12 @@ SQL로도 확인할 수 있습니다.
 ```text
 sql/checks/001_bike_status_quality_checks.sql
 sql/checks/002_bike_trip_od_quality_checks.sql
+sql/checks/003_seoul_weather_quality_checks.sql
 ```
 
 대여/반납 점검은 raw/staging/mart 건수, 원본 중복, 음수 승객 수, 필수 대여소 ID 및 `demand_at` 결측, mart 대여/반납 집계와 `net_bike_change` 계산을 확인합니다.
+
+날씨 점검은 24개 정각 관측의 누락, 중복, 습도 범위, 음수 강수량·풍속·신적설, raw에서 staging으로 이동하지 않은 행을 확인합니다. 자세한 출처와 필드 제약은 [날씨 데이터 출처](docs/weather_data_source.md)를 참고합니다.
 
 ## 협업 문서
 

@@ -9,6 +9,7 @@
 | 대여소 상태 스냅샷 | `raw.bike_station_status` | 10분 단위 수집 시점의 대여 가능 자전거 상태 | 초 단위 실시간이 아닌 마지막 수집 시점 기준 준실시간 상태 |
 | 최신 상태 | `mart.latest_station_status` | 대여소별 최신 스냅샷 1건 | 이력 분석에는 적합하지 않음 |
 | 대여/반납 수요 | `mart.station_demand_5min` | 대여소별 5분 단위 대여/반납 건수 | 원본 제공이 약 5일 지연됨 |
+| 서울 관측 날씨 | `mart.seoul_weather_hourly` | 서울 지점 108의 시간별 과거 관측값 | 전날(D-1)까지 제공되며 예보가 아님 |
 
 ## 수요 분석 mart
 
@@ -54,6 +55,44 @@ staging은 다음을 검증합니다.
 - `demand_at`의 날짜와 5분 단위 시간 형식
 - 승객 수 숫자 변환과 음수 여부
 - 원본 집계 기준이 출발/도착 중 하나인지 여부
+
+## 서울 시간별 관측 날씨 mart
+
+`mart.seoul_weather_hourly`은 기상청 ASOS 서울 지점 `108`의 과거 시간별 관측값입니다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| `weather_at` | `TIMESTAMP` | Asia/Seoul 기준 정각 |
+| `weather_station_id` | `VARCHAR(20)` | ASOS 지점 번호. 현재 `108` |
+| `temperature_c` | `DOUBLE PRECISION` | 기온(섭씨) |
+| `precipitation_mm` | `DOUBLE PRECISION` | 강수량(mm). 원본 결측은 `NULL` |
+| `humidity_pct` | `DOUBLE PRECISION` | 상대습도(0~100%) |
+| `wind_speed_mps` | `DOUBLE PRECISION` | 풍속(m/s) |
+| `snowfall_cm` | `DOUBLE PRECISION` | 원본 `hr3Fhsc`의 3시간 신적설(cm), 없으면 `NULL` |
+| `weather_condition` | `VARCHAR(100)` | 원본 현상번호 `dmstMtphNo`, 없으면 `NULL` |
+
+원본 강수량이 비어 있으면 비가 오지 않았다고 가정하지 않고 `NULL`로 유지합니다. `0.0`은 기상청 원본이 명시적으로 `0`을 제공한 경우입니다.
+
+수요와 날씨의 기본 조인 기준:
+
+```sql
+SELECT
+    demand.station_id,
+    demand.demand_at,
+    demand.rental_count,
+    demand.return_count,
+    weather.temperature_c,
+    weather.precipitation_mm,
+    weather.humidity_pct,
+    weather.wind_speed_mps,
+    weather.snowfall_cm
+FROM mart.station_demand_5min AS demand
+LEFT JOIN mart.seoul_weather_hourly AS weather
+    ON DATE_TRUNC('hour', demand.demand_at) = weather.weather_at
+   AND weather.weather_station_id = '108';
+```
+
+시간별 관측값이 누락될 수 있으므로 모델 학습 전에 날씨 컬럼의 `NULL`을 확인합니다. 결측 처리 방식은 분석 단계에서 결정하고 원본 파이프라인에서 임의로 0을 채우지 않습니다.
 
 ## 대표 분석 쿼리
 
