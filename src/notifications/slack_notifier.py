@@ -43,6 +43,13 @@ def notify_airflow_success(context: dict[str, Any]) -> None:
     _send_safely(message)
 
 
+def notify_airflow_basic_success(context: dict[str, Any]) -> None:
+    if not _is_success_notification_enabled():
+        return
+
+    _send_safely(_build_basic_success_message(context))
+
+
 def _build_success_message(
     summary: dict[str, Any] | None,
     context: dict[str, Any],

@@ -34,4 +34,4 @@ ASOS는 주요 도시에서 기온, 강수량, 습도, 풍속 등 종관기상 �
 - `snowfall_cm`은 시간당 적설량이 아니라 원본 `hr3Fhsc`의 3시간 신적설입니다.
 - `weather_condition`은 해석된 한글 상태명이 아니라 원본 현상번호이며 관측되지 않으면 `NULL`입니다.
 - 동일한 지점번호라도 장기간에는 관측 위치가 바뀔 수 있습니다. 이번 2026년 학습 범위는 서울 대표 지점 `108` 한 곳으로 고정합니다.
-- 이 파이프라인은 과거 관측값만 다룹니다. 미래 예보 API는 별도 단계에서 설계합니다.
+- 이 파이프라인과 `mart.seoul_weather_hourly`는 과거 관측값만 다룹니다. 미래 예보는 별도 [예보 날씨 데이터 출처](weather_forecast_data_source.md)와 `mart.seoul_weather_forecast_hourly` 계약을 사용합니다.

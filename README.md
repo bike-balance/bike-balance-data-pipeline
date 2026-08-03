@@ -49,9 +49,25 @@
 - 시간대별 수요 분석과 예측 모델 학습에 사용하는 과거 관측 날씨입니다.
 - `weather_at`은 Asia/Seoul 기준 정각이며 수요의 `DATE_TRUNC('hour', demand_at)`과 연결합니다.
 - 강수량과 신적설 결측은 `NULL`로 보존하고, 원본이 명시적으로 `0`일 때만 `0.0`으로 적재합니다.
-- 예보 날씨는 이번 파이프라인에 포함하지 않습니다.
+- 미래 예보는 기존 관측 테이블을 변경하지 않고 별도 스냅샷 파이프라인에 저장합니다.
 
 공식 원본: [기상청 지상(종관, ASOS) 시간자료 조회서비스](https://www.data.go.kr/en/data/15057210/openapi.do)
+
+### 4. 운영 예측용 서울 시간별 예보 날씨 파이프라인
+
+```text
+기상청 API허브 동네예보 단기예보, 서울 격자 60/127
+  -> raw.seoul_weather_forecast_snapshot
+  -> staging.seoul_weather_forecast_cleaned
+  -> mart.seoul_weather_forecast_hourly
+```
+
+- `forecast_issued_at`은 기상청이 예보를 발표한 시각이고 `forecast_at`은 예보 대상 시각입니다.
+- 같은 예보 대상 시각도 발표판마다 별도 행으로 보존하여 과거 예보를 덮어쓰지 않습니다.
+- 공공데이터포털 단기예보 API는 시간 범위가 현재로 명시되어 있지만, 기상청 API허브는 단기예보를 2008년 10월 30일 17시부터 보유합니다.
+- 강수량과 적설량의 범위형 원문은 숫자로 임의 변환하지 않고 원문을 보존하며, 숫자 컬럼은 `NULL`로 둡니다.
+
+공식 원본: [기상청 API허브 동네예보 조회](https://apihub.kma.go.kr/apiList.do?apiMov=4.+%EB%8F%99%EB%84%A4%EC%98%88%EB%B3%B4%28%EC%B4%88%EB%8B%A8%EA%B8%B0%EC%8B%A4%ED%99%A9%C2%B7%EC%B4%88%EB%8B%A8%EA%B8%B0%EC%98%88%EB%B3%B4%C2%B7%EB%8B%A8%EA%B8%B0%EC%98%88%EB%B3%B4%29+%EC%A1%B0%ED%9A%8C&seqApi=10&seqApiSub=286)
 
 ## 주요 폴더
 
@@ -64,6 +80,7 @@ src/
   main.py       # 대여소 현재 상태 파이프라인 진입점
   trip_od_main.py # 대여/반납 수요 파이프라인 진입점
   weather_main.py # 서울 시간별 관측 날씨 파이프라인 진입점
+  weather_forecast_main.py # 서울 시간별 예보 스냅샷 파이프라인 진입점
 dags/           # Airflow DAG
 sql/            # 스키마, 테이블, 품질 점검 SQL
 docs/           # 백엔드/분석/DB 협업 계약 문서
@@ -100,6 +117,11 @@ Copy-Item .env.example .env
 | `KMA_ASOS_API_BASE_URL` | 기상청 ASOS 시간자료 API 주소 |
 | `KMA_ASOS_STATION_ID` | 서울 대표 ASOS 지점 번호. 기본값 `108` |
 | `WEATHER_REQUEST_TIMEOUT_SECONDS` | ASOS API 요청 제한 시간 |
+| `KMA_FORECAST_API_KEY` | 기상청 API허브에서 발급받은 단기예보 인증키 |
+| `KMA_FORECAST_API_BASE_URL` | 기상청 API허브 동네예보 단기예보 주소 |
+| `KMA_FORECAST_GRID_X`, `KMA_FORECAST_GRID_Y` | 서울 대표 예보 격자. 기본값 `60`, `127` |
+| `FORECAST_REQUEST_TIMEOUT_SECONDS` | 단기예보 API 요청 제한 시간 |
+| `FORECAST_RELEASE_DELAY_MINUTES` | 공식 발표시각 이후 수집 대기 시간. 기본값 `15` |
 
 `.env`에는 실제 API 키와 비밀번호가 들어가므로 Git에 올리지 않습니다.
 
@@ -116,6 +138,7 @@ DB 컨테이너를 처음 만들 때 `sql/`의 초기화 SQL이 자동 실행됩
 docker compose exec -T postgres psql -U <DB_USER> -d <DB_NAME> -f /docker-entrypoint-initdb.d/008_create_bike_trip_od_tables.sql
 docker compose exec -T postgres psql -U <DB_USER> -d <DB_NAME> -f /docker-entrypoint-initdb.d/009_expand_rack_rate_precision.sql
 docker compose exec -T postgres psql -U <DB_USER> -d <DB_NAME> -f /docker-entrypoint-initdb.d/010_create_seoul_weather_tables.sql
+docker compose exec -T postgres psql -U <DB_USER> -d <DB_NAME> -f /docker-entrypoint-initdb.d/011_create_seoul_weather_forecast_tables.sql
 ```
 
 `<DB_USER>`, `<DB_NAME>`에는 개인 `.env`에 설정한 값을 넣습니다.
@@ -189,6 +212,24 @@ python -m src.weather_main --start-date 2026-01-01 --end-date $weatherEndDate
 
 같은 날짜를 다시 실행해도 `(weather_station_id, weather_at)` 기준으로 mart가 갱신되며 raw와 staging에 중복 행이 추가되지 않습니다. 기상청 원본의 빈 강수량은 비가 오지 않았다는 뜻으로 단정하지 않고 `NULL`로 유지합니다.
 
+### 서울 시간별 예보 스냅샷 적재
+
+기본 실행은 기상청의 가장 최근 공식 발표판을 적재합니다.
+
+```powershell
+python -m src.weather_forecast_main
+```
+
+특정 발표판 또는 공식 과거 발표판을 적재할 수 있습니다. 날짜 범위 방식은 각 날짜의 02, 05, 08, 11, 14, 17, 20, 23시 발표판을 순서대로 요청합니다.
+
+```powershell
+python -m src.weather_forecast_main --issued-at 2026-08-03T08:00
+python -m src.weather_forecast_main --date 2026-08-03
+python -m src.weather_forecast_main --start-date 2026-07-01 --end-date 2026-07-31
+```
+
+과거 backfill은 기상청 API허브 인증키와 해당 API 활용신청이 있어야 합니다. 응답이 없는 발표판을 임의 생성하지 않습니다. 같은 발표판을 다시 실행하면 raw와 staging은 중복 삽입하지 않고 동일 mart 스냅샷만 갱신합니다.
+
 ## Airflow DAG
 
 | DAG | 실행 주기 | 역할 |
@@ -196,6 +237,7 @@ python -m src.weather_main --start-date 2026-01-01 --end-date $weatherEndDate
 | `collect_bike_status` | 10분마다 | 서울 전체 대여소의 준실시간 최신 상태 수집 |
 | `load_bike_trip_od` | 매일 03:00 | 실행일 기준 5일 전 5분 단위 대여/반납 수요 적재 |
 | `load_seoul_weather` | 매일 05:30 | 전날 서울 ASOS 시간별 관측 날씨 적재 |
+| `load_seoul_weather_forecast` | 매일 02:20부터 3시간마다 | 서울 단기예보 발표판 스냅샷 적재 |
 
 Airflow 컨테이너를 실행한 뒤 DAG를 unpause하면 됩니다. 수동 날짜 적재와 backfill은 위의 Python 명령으로 실행합니다.
 
@@ -205,6 +247,7 @@ Airflow 컨테이너를 실행한 뒤 DAG를 unpause하면 됩니다. 수동 날
 python -m src.quality.bike_status_quality_check
 python -m src.quality.bike_trip_od_quality_check --date 2026-07-23
 python -m src.quality.seoul_weather_quality_check --date 2026-03-01
+python -m src.quality.seoul_weather_forecast_quality_check --issued-at 2026-08-03T08:00
 ```
 
 SQL로도 확인할 수 있습니다.
@@ -213,11 +256,14 @@ SQL로도 확인할 수 있습니다.
 sql/checks/001_bike_status_quality_checks.sql
 sql/checks/002_bike_trip_od_quality_checks.sql
 sql/checks/003_seoul_weather_quality_checks.sql
+sql/checks/004_seoul_weather_forecast_quality_checks.sql
 ```
 
 대여/반납 점검은 raw/staging/mart 건수, 원본 중복, 음수 승객 수, 필수 대여소 ID 및 `demand_at` 결측, mart 대여/반납 집계와 `net_bike_change` 계산을 확인합니다.
 
 날씨 점검은 24개 정각 관측의 누락, 중복, 습도 범위, 음수 강수량·풍속·신적설, raw에서 staging으로 이동하지 않은 행을 확인합니다. 자세한 출처와 필드 제약은 [날씨 데이터 출처](docs/weather_data_source.md)를 참고합니다.
+
+예보 점검은 발표판별 raw/staging/mart 건수, 카테고리 중복, 발표시각보다 이른 예보 대상, 값 범위, 강수·적설 원문 보존 여부를 확인합니다. 출처와 과거 자료 범위는 [예보 날씨 데이터 출처](docs/weather_forecast_data_source.md)를 참고합니다.
 
 ## 협업 문서
 

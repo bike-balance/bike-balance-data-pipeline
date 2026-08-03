@@ -226,6 +226,42 @@ CREATE TABLE IF NOT EXISTS mart.seoul_weather_hourly (
 
 `weather_at`은 Asia/Seoul 기준의 timezone 정보 없는 로컬 시각입니다. `(weather_station_id, weather_at)` 기본 키로 동일 시간 재실행 시 중복을 방지합니다.
 
+## 서울 시간별 예보 날씨 테이블
+
+기상청 API허브의 서울 대표 격자 `60/127` 단기예보를 발표판별로 적재합니다. 기존 `mart.seoul_weather_hourly` 관측 계약은 변경하지 않습니다.
+
+| 단계 | 테이블 | 역할 |
+| --- | --- | --- |
+| raw | `raw.seoul_weather_forecast_snapshot` | 발표일·시각, 예보일·시각, 격자, 카테고리, 예보 값 원문 보존 |
+| staging | `staging.seoul_weather_forecast_cleaned` | 발표·대상 시각, 격자, 숫자 범위와 유효 여부 검증 |
+| mart | `mart.seoul_weather_forecast_hourly` | 발표판과 예보 대상 시각별 서울 시간 예보 |
+
+```sql
+CREATE TABLE IF NOT EXISTS mart.seoul_weather_forecast_hourly (
+    forecast_issued_at TIMESTAMP NOT NULL,
+    forecast_at TIMESTAMP NOT NULL,
+    grid_x INTEGER NOT NULL,
+    grid_y INTEGER NOT NULL,
+    temperature_c DOUBLE PRECISION,
+    precipitation_mm DOUBLE PRECISION,
+    precipitation_value_raw VARCHAR(100),
+    precipitation_probability_pct DOUBLE PRECISION,
+    humidity_pct DOUBLE PRECISION,
+    wind_speed_mps DOUBLE PRECISION,
+    wind_speed_value_raw VARCHAR(100),
+    snowfall_cm DOUBLE PRECISION,
+    snowfall_value_raw VARCHAR(100),
+    sky_condition_code VARCHAR(20),
+    precipitation_type_code VARCHAR(20),
+    source_category_count INTEGER NOT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (grid_x, grid_y, forecast_issued_at, forecast_at)
+);
+```
+
+`forecast_issued_at`과 `forecast_at`은 모두 Asia/Seoul 기준 timezone 정보 없는 로컬 시각입니다. 기본키에 두 시각을 모두 포함하므로 새 발표판이 과거 발표판을 덮어쓰지 않습니다.
+
 ## prediction.station_demand_forecast
 
 대여소별 미래 대여 가능 자전거 수 예측 결과를 저장합니다.

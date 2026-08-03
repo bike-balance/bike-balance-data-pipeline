@@ -25,6 +25,12 @@ class Settings:
     kma_asos_api_base_url: str
     kma_asos_station_id: str
     weather_request_timeout_seconds: int
+    kma_forecast_api_key: str
+    kma_forecast_api_base_url: str
+    kma_forecast_grid_x: int
+    kma_forecast_grid_y: int
+    forecast_request_timeout_seconds: int
+    forecast_release_delay_minutes: int
 
     @property
     def database_url(self) -> str:
@@ -70,6 +76,22 @@ def get_settings() -> Settings:
         weather_request_timeout_seconds=_get_int_env(
             "WEATHER_REQUEST_TIMEOUT_SECONDS",
             60,
+        ),
+        kma_forecast_api_key=os.getenv("KMA_FORECAST_API_KEY", ""),
+        kma_forecast_api_base_url=os.getenv(
+            "KMA_FORECAST_API_BASE_URL",
+            "https://apihub.kma.go.kr/api/typ02/openApi/"
+            "VilageFcstInfoService_2.0/getVilageFcst",
+        ),
+        kma_forecast_grid_x=_get_int_env("KMA_FORECAST_GRID_X", 60),
+        kma_forecast_grid_y=_get_int_env("KMA_FORECAST_GRID_Y", 127),
+        forecast_request_timeout_seconds=_get_int_env(
+            "FORECAST_REQUEST_TIMEOUT_SECONDS",
+            60,
+        ),
+        forecast_release_delay_minutes=_get_int_env(
+            "FORECAST_RELEASE_DELAY_MINUTES",
+            15,
         ),
     )
 

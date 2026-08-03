@@ -10,6 +10,7 @@
 | 최신 상태 | `mart.latest_station_status` | 대여소별 최신 스냅샷 1건 | 이력 분석에는 적합하지 않음 |
 | 대여/반납 수요 | `mart.station_demand_5min` | 대여소별 5분 단위 대여/반납 건수 | 원본 제공이 약 5일 지연됨 |
 | 서울 관측 날씨 | `mart.seoul_weather_hourly` | 서울 지점 108의 시간별 과거 관측값 | 전날(D-1)까지 제공되며 예보가 아님 |
+| 서울 예보 날씨 | `mart.seoul_weather_forecast_hourly` | 발표판별 서울 시간별 단기예보 | 예측 생성 시점 이전에 발표된 최신 판만 사용 |
 
 ## 수요 분석 mart
 
@@ -93,6 +94,46 @@ LEFT JOIN mart.seoul_weather_hourly AS weather
 ```
 
 시간별 관측값이 누락될 수 있으므로 모델 학습 전에 날씨 컬럼의 `NULL`을 확인합니다. 결측 처리 방식은 분석 단계에서 결정하고 원본 파이프라인에서 임의로 0을 채우지 않습니다.
+
+## 서울 시간별 예보 날씨 mart
+
+`mart.seoul_weather_forecast_hourly`은 서울 대표 동네예보 격자 `60/127`의 단기예보 발표판 이력입니다. 기존 관측 날씨 테이블과 역할이 다릅니다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| `forecast_issued_at` | `TIMESTAMP` | 기상청이 예보를 발표한 Asia/Seoul 시각 |
+| `forecast_at` | `TIMESTAMP` | 예보 대상 정각 |
+| `grid_x`, `grid_y` | `INTEGER` | 서울 대표 격자. 현재 `60`, `127` |
+| `temperature_c` | `DOUBLE PRECISION` | 예보 기온(섭씨) |
+| `precipitation_mm` | `DOUBLE PRECISION` | 정확한 숫자로 해석 가능한 강수량. 범위형 원문은 `NULL` |
+| `precipitation_value_raw` | `VARCHAR(100)` | 강수량 원문 |
+| `precipitation_probability_pct` | `DOUBLE PRECISION` | 강수확률(0~100%) |
+| `humidity_pct` | `DOUBLE PRECISION` | 상대습도(0~100%) |
+| `wind_speed_mps` | `DOUBLE PRECISION` | 숫자로 제공된 풍속(m/s) |
+| `wind_speed_value_raw` | `VARCHAR(100)` | 풍속 원문 |
+| `snowfall_cm` | `DOUBLE PRECISION` | 정확한 숫자로 해석 가능한 신적설. 범위형 원문은 `NULL` |
+| `snowfall_value_raw` | `VARCHAR(100)` | 신적설 원문 |
+| `sky_condition_code` | `VARCHAR(20)` | 하늘상태 코드 |
+| `precipitation_type_code` | `VARCHAR(20)` | 강수형태 코드 |
+
+기본키는 `(grid_x, grid_y, forecast_issued_at, forecast_at)`입니다. 따라서 같은 `forecast_at`도 발표시각이 다르면 모두 보존됩니다.
+
+운영 예측 또는 walk-forward 검증에서는 `prediction_issued_at` 이후에 발표된 예보를 사용하면 미래 정보 누출이 생깁니다. 아래처럼 예보 대상 시각별로 당시 사용 가능했던 최신 발표판 하나만 선택합니다.
+
+```sql
+SELECT DISTINCT ON (forecast.forecast_at)
+    forecast.*
+FROM mart.seoul_weather_forecast_hourly AS forecast
+WHERE forecast.forecast_issued_at <= :prediction_issued_at
+  AND forecast.forecast_at >= :prediction_issued_at
+  AND forecast.grid_x = 60
+  AND forecast.grid_y = 127
+ORDER BY
+    forecast.forecast_at,
+    forecast.forecast_issued_at DESC;
+```
+
+강수량과 적설량의 결측 및 범위형 원문은 임의로 0이나 대표값으로 바꾸지 않습니다. `강수없음`, `적설없음`처럼 원본이 무강수·무적설을 명시한 경우만 `0.0`입니다.
 
 ## 대표 분석 쿼리
 
