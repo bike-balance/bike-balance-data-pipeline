@@ -28,6 +28,32 @@ SOURCE_COLUMNS = {
     "전체_이용_거리",
 }
 SOURCE_DATE_PATTERN = re.compile(r"_(\d{8})\.csv$", re.IGNORECASE)
+ZIP_SIGNATURE = b"PK\x03\x04"
+HTML_CONTENT_TYPES = {"text/html", "application/xhtml+xml"}
+
+
+class BikeTripOdCollectorError(RuntimeError):
+    pass
+
+
+class BikeTripOdSourceNotPublishedError(BikeTripOdCollectorError):
+    pass
+
+
+class BikeTripOdAuthenticationError(BikeTripOdCollectorError):
+    pass
+
+
+class BikeTripOdHttpError(BikeTripOdCollectorError):
+    pass
+
+
+class BikeTripOdNetworkError(BikeTripOdCollectorError):
+    pass
+
+
+class BikeTripOdInvalidArchiveError(BikeTripOdCollectorError):
+    pass
 
 
 @dataclass(frozen=True)
@@ -94,7 +120,7 @@ def extract_bike_trip_od_rows(content: bytes) -> list[dict[str, str | None]]:
     with _open_archive(content) as archive:
         csv_entries = _get_csv_entries(archive)
         if len(csv_entries) != 1:
-            raise RuntimeError(
+            raise BikeTripOdInvalidArchiveError(
                 "Bike trip OD daily ZIP must contain exactly one CSV file. "
                 f"found={len(csv_entries)}"
             )
@@ -119,21 +145,78 @@ def _download_bike_trip_od_archive(
             },
             timeout=timeout,
         )
-        response.raise_for_status()
     except requests.Timeout as exc:
-        raise RuntimeError(
+        raise BikeTripOdNetworkError(
             f"Bike trip OD download timed out. target={target_label}"
         ) from exc
-    except requests.HTTPError as exc:
-        status_code = exc.response.status_code if exc.response is not None else "unknown"
-        raise RuntimeError(
-            "Bike trip OD download failed. "
-            f"target={target_label}, status={status_code}"
-        ) from exc
     except requests.RequestException as exc:
-        raise RuntimeError(f"Bike trip OD network error. {exc}") from exc
+        raise BikeTripOdNetworkError(
+            f"Bike trip OD network error. target={target_label}"
+        ) from exc
 
-    return response.content
+    return _validate_download_response(response, target_label)
+
+
+def _validate_download_response(response: requests.Response, target_label: str) -> bytes:
+    status_code = response.status_code
+    content = response.content
+    content_type = _get_content_type(response)
+
+    if status_code in {401, 403}:
+        raise BikeTripOdAuthenticationError(
+            "Bike trip OD request was rejected by the source server. "
+            f"target={target_label}, status={status_code}"
+        )
+    if status_code >= 500:
+        raise BikeTripOdHttpError(
+            "Bike trip OD source server error. "
+            f"target={target_label}, status={status_code}"
+        )
+    if status_code == 429:
+        raise BikeTripOdHttpError(
+            "Bike trip OD source rate limit reached. "
+            f"target={target_label}, status={status_code}"
+        )
+    if status_code == 404 and _is_html_response(content_type, content):
+        raise BikeTripOdSourceNotPublishedError(
+            "Bike trip OD source file is not published yet. "
+            f"target={target_label}, status={status_code}"
+        )
+    if status_code >= 400:
+        raise BikeTripOdHttpError(
+            "Bike trip OD source request failed. "
+            f"target={target_label}, status={status_code}"
+        )
+    if status_code == 204 or _is_html_response(content_type, content):
+        raise BikeTripOdSourceNotPublishedError(
+            "Bike trip OD source file is not published yet. "
+            f"target={target_label}, status={status_code}"
+        )
+    if content.startswith(ZIP_SIGNATURE):
+        return content
+    if content_type in {"application/zip", "application/x-zip-compressed"}:
+        raise BikeTripOdInvalidArchiveError(
+            "Bike trip OD source returned a corrupt ZIP response. "
+            f"target={target_label}, status={status_code}"
+        )
+
+    raise BikeTripOdInvalidArchiveError(
+        "Bike trip OD source returned an unexpected non-ZIP response. "
+        f"target={target_label}, status={status_code}, content_type={content_type or 'missing'}"
+    )
+
+
+def _get_content_type(response: requests.Response) -> str:
+    value = response.headers.get("Content-Type", "")
+    return value.split(";", maxsplit=1)[0].strip().lower()
+
+
+def _is_html_response(content_type: str, content: bytes) -> bool:
+    if content_type in HTML_CONTENT_TYPES:
+        return True
+
+    normalized_content = content.lstrip().lower()
+    return normalized_content.startswith((b"<!doctype html", b"<html"))
 
 
 def _iter_monthly_batches(
@@ -144,7 +227,9 @@ def _iter_monthly_batches(
     with _open_archive(content) as archive:
         csv_entries = _get_csv_entries(archive)
         if not csv_entries:
-            raise RuntimeError("Bike trip OD monthly ZIP does not contain CSV files.")
+            raise BikeTripOdInvalidArchiveError(
+                "Bike trip OD monthly ZIP does not contain CSV files."
+            )
 
         dated_entries = sorted(
             (
@@ -172,9 +257,8 @@ def _open_archive(content: bytes) -> zipfile.ZipFile:
     try:
         return zipfile.ZipFile(io.BytesIO(content))
     except zipfile.BadZipFile as exc:
-        raise RuntimeError(
-            "Bike trip OD source did not return a valid ZIP file. "
-            "The target date or month may not be published yet."
+        raise BikeTripOdInvalidArchiveError(
+            "Bike trip OD source ZIP is corrupt or unreadable."
         ) from exc
 
 

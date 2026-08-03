@@ -19,19 +19,21 @@ from src.notifications.slack_notifier import notify_airflow_failure
 
 
 PROJECT_DIR = f'"{PROJECT_DIR_PATH}"'
+TRIP_OD_RETRY_COUNT = 3
+TRIP_OD_RETRY_DELAY = timedelta(hours=4)
 
 default_args = {
     "owner": "bike-balance",
     "depends_on_past": False,
-    "retries": 1,
-    "retry_delay": timedelta(minutes=10),
+    "retries": TRIP_OD_RETRY_COUNT,
+    "retry_delay": TRIP_OD_RETRY_DELAY,
     "on_failure_callback": notify_airflow_failure,
 }
 
 
 with DAG(
     dag_id="load_bike_trip_od",
-    description="Load five-minute Seoul bike rental and return demand data",
+    description="Load delayed five-minute Seoul bike rental and return demand data",
     default_args=default_args,
     start_date=datetime(2026, 1, 1),
     schedule="0 3 * * *",
