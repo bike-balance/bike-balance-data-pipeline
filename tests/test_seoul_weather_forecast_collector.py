@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import traceback
 import unittest
 from datetime import datetime
 from unittest.mock import patch
@@ -119,10 +120,26 @@ class SeoulWeatherForecastCollectorTest(unittest.TestCase):
 
     @patch("src.collectors.seoul_weather_forecast_collector.requests.get")
     def test_separates_network_error(self, mock_get) -> None:
-        mock_get.side_effect = requests.ConnectionError("network unavailable")
+        api_key = "test-secret-forecast-key"
+        mock_get.side_effect = requests.ConnectionError(
+            f"network unavailable: https://example.test?authKey={api_key}"
+        )
 
-        with self.assertRaises(SeoulWeatherForecastNetworkError):
-            self._fetch()
+        with self.assertRaises(
+            SeoulWeatherForecastNetworkError
+        ) as raised_error:
+            fetch_seoul_weather_forecast_rows(
+                api_key=api_key,
+                base_url="https://example.test/forecast",
+                grid_x=60,
+                grid_y=127,
+                forecast_issued_at=self.issued_at,
+            )
+
+        formatted_traceback = "".join(
+            traceback.format_exception(raised_error.exception)
+        )
+        self.assertNotIn(api_key, formatted_traceback)
 
     @patch("src.collectors.seoul_weather_forecast_collector.requests.get")
     def test_rejects_duplicate_category_snapshot(self, mock_get) -> None:

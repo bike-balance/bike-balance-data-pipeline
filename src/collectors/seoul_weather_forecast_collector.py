@@ -112,16 +112,16 @@ def _fetch_forecast_page(
             },
             timeout=timeout,
         )
-    except requests.Timeout as exc:
+    except requests.Timeout:
         raise SeoulWeatherForecastNetworkError(
             "KMA forecast request timed out. "
             f"issued_at={forecast_issued_at.isoformat()}"
-        ) from exc
-    except requests.RequestException as exc:
+        ) from None
+    except requests.RequestException:
         raise SeoulWeatherForecastNetworkError(
             "KMA forecast network error. "
             f"issued_at={forecast_issued_at.isoformat()}"
-        ) from exc
+        ) from None
 
     if response.status_code in {401, 403}:
         raise SeoulWeatherForecastAuthenticationError(

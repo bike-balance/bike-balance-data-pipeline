@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
 
 import requests
@@ -172,7 +173,7 @@ def _build_failure_message(context: dict[str, Any]) -> str:
     ]
 
     if exception is not None:
-        lines.append(f"Error: {exception}")
+        lines.append(f"Error: {_redact_sensitive_error_text(str(exception))}")
 
     if log_url:
         lines.append(f"Log: {log_url}")
@@ -194,7 +195,24 @@ def _send_safely(message: str) -> None:
     try:
         send_slack_message(message)
     except requests.RequestException as exc:
-        print(f"Failed to send Slack notification. {exc}")
+        print(
+            "Failed to send Slack notification. "
+            f"error_type={type(exc).__name__}"
+        )
+
+
+def _redact_sensitive_error_text(value: str) -> str:
+    redacted_value = re.sub(
+        r"https?://[^\s]+",
+        "<redacted-url>",
+        value,
+        flags=re.IGNORECASE,
+    )
+    return re.sub(
+        r"(?i)(api[_-]?key|password|secret|token|webhook_url)\s*[=:]\s*[^\s,;]+",
+        r"\1=<redacted>",
+        redacted_value,
+    )
 
 
 def _is_success_notification_enabled() -> bool:

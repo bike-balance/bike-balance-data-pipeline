@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import traceback
 import unittest
 from datetime import date
 from unittest.mock import patch
@@ -106,10 +107,23 @@ class SeoulWeatherCollectorTest(unittest.TestCase):
 
     @patch("src.collectors.seoul_weather_collector.requests.get")
     def test_separates_network_error(self, mock_get) -> None:
-        mock_get.side_effect = requests.ConnectionError("network unavailable")
+        api_key = "test-secret-weather-key"
+        mock_get.side_effect = requests.ConnectionError(
+            f"network unavailable: https://example.test?ServiceKey={api_key}"
+        )
 
-        with self.assertRaises(SeoulWeatherNetworkError):
-            self._fetch()
+        with self.assertRaises(SeoulWeatherNetworkError) as raised_error:
+            fetch_seoul_weather_rows(
+                api_key=api_key,
+                base_url="https://example.test/weather",
+                station_id="108",
+                target_date=self.target_date,
+            )
+
+        formatted_traceback = "".join(
+            traceback.format_exception(raised_error.exception)
+        )
+        self.assertNotIn(api_key, formatted_traceback)
 
     @patch("src.collectors.seoul_weather_collector.requests.get")
     def test_rejects_duplicate_station_hour(self, mock_get) -> None:

@@ -49,15 +49,15 @@ def fetch_bike_status_page(
         response = requests.get(url, timeout=timeout)
         response.raise_for_status()
         response_body = response.json()
-    except requests.Timeout as exc:
-        raise RuntimeError("Seoul bike API request timed out.") from exc
+    except requests.Timeout:
+        raise RuntimeError("Seoul bike API request timed out.") from None
     except requests.HTTPError as exc:
         status_code = exc.response.status_code if exc.response is not None else "unknown"
         raise RuntimeError(
             f"Seoul bike API HTTP error. status={status_code}"
-        ) from exc
-    except requests.RequestException as exc:
-        raise RuntimeError(f"Seoul bike API network error. {exc}") from exc
+        ) from None
+    except requests.RequestException:
+        raise RuntimeError("Seoul bike API network error.") from None
     except ValueError as exc:
         raise RuntimeError("Seoul bike API did not return valid JSON.") from exc
 

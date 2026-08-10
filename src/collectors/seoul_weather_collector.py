@@ -108,14 +108,14 @@ def _fetch_weather_page(
             },
             timeout=timeout,
         )
-    except requests.Timeout as exc:
+    except requests.Timeout:
         raise SeoulWeatherNetworkError(
             f"KMA ASOS request timed out. target={target_date.isoformat()}"
-        ) from exc
-    except requests.RequestException as exc:
+        ) from None
+    except requests.RequestException:
         raise SeoulWeatherNetworkError(
             f"KMA ASOS network error. target={target_date.isoformat()}"
-        ) from exc
+        ) from None
 
     if response.status_code in {401, 403}:
         raise SeoulWeatherAuthenticationError(
