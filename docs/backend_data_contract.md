@@ -92,6 +92,43 @@ collected_at
 | `return_count` | 해당 시각 반납 건수 |
 | `net_bike_change` | `return_count - rental_count` |
 
+## 시간당 수요 예측 조회 계약
+
+`prediction.station_demand_hourly_forecast`는 `forecast_at`부터 한 시간 동안 예상되는 대여·반납 건수를 제공합니다. v1은 매시 정각의 `prediction_issued_at`을 기준으로 6시간 뒤를 예측합니다.
+
+이 예측은 미래 재고가 아닙니다. `predicted_rental_count`를 현재 자전거 수에서 바로 빼거나 `predicted_net_bike_change`를 재배치 수량으로 사용하지 않습니다. 미래 대여 가능 자전거 수는 기존 `prediction.station_demand_forecast`, 재배치 추천은 `prediction.station_rebalance_recommendation`의 별도 책임입니다.
+
+| 컬럼 | 설명 |
+| --- | --- |
+| `prediction_issued_at` | 예측을 생성한 Airflow 논리 시각 |
+| `forecast_at` | 한 시간 예측 구간의 시작 시각 |
+| `predicted_rental_count`, `predicted_return_count` | 해당 한 시간의 예상 대여·반납 건수 |
+| `predicted_net_bike_change` | `predicted_return_count - predicted_rental_count` |
+| `prediction_status` | 정상, fallback 또는 unavailable 상태 |
+| `training_data_end_at` | 해당 실행에서 사용한 최신 완전 적재 수요 시각 |
+
+대여소의 특정 예측 구간을 조회하는 예시입니다.
+
+```sql
+SELECT
+    station_id,
+    station_name,
+    prediction_issued_at,
+    forecast_at,
+    predicted_rental_count,
+    predicted_return_count,
+    predicted_net_bike_change,
+    prediction_status,
+    status_reason,
+    training_data_end_at
+FROM prediction.station_demand_hourly_forecast
+WHERE station_id = :station_id
+  AND forecast_at >= CURRENT_TIMESTAMP
+ORDER BY forecast_at, prediction_issued_at DESC;
+```
+
+`UNAVAILABLE_NEW_STATION`과 `UNAVAILABLE_SOURCE_DELAY`는 예측값이 `NULL`입니다. 백엔드는 이를 0건 예측으로 바꾸지 않고 상태와 사유를 함께 전달합니다.
+
 ## 로컬 개발 DB
 
 | 항목 | 값 |

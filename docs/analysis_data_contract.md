@@ -11,6 +11,7 @@
 | 대여/반납 수요 | `mart.station_demand_5min` | 대여소별 5분 단위 대여/반납 건수 | 원본 제공이 약 5일 지연됨 |
 | 서울 관측 날씨 | `mart.seoul_weather_hourly` | 서울 지점 108의 시간별 과거 관측값 | 전날(D-1)까지 제공되며 예보가 아님 |
 | 서울 예보 날씨 | `mart.seoul_weather_forecast_hourly` | 발표판별 서울 시간별 단기예보 | 예측 생성 시점 이전에 발표된 최신 판만 사용 |
+| 시간당 수요 예측 v1 | `prediction.station_demand_hourly_forecast` | 6시간 뒤 한 시간의 대여·반납 예상 건수 | 미래 재고·재배치 수량이 아니며 v1은 날씨를 사용하지 않음 |
 
 ## 수요 분석 mart
 
@@ -139,6 +140,50 @@ ORDER BY
 
 기상청 파일셋의 `-99`, `-999`, `-999.9` 계열 결측 코드는 staging에서 invalid로 기록되고 mart의 해당 날씨 변수는 `NULL`입니다. 분석 모델에서는 이 값을 실제 기온·습도·풍속이나 0으로 해석하지 않습니다.
 
+## 시간당 수요 예측 v1
+
+`prediction.station_demand_hourly_forecast`는 Airflow 논리 정각마다 6시간 뒤 한 시간의 대여·반납 수요를 계산합니다. 예를 들어 `prediction_issued_at = 2026-08-10 09:00:00`이면 `forecast_at = 2026-08-10 15:00:00`이고, 예측값은 15:00 이상 16:00 미만 구간의 예상 건수입니다.
+
+v1 계산 규칙:
+
+- `mart.station_demand_5min`의 서로 다른 `demand_at`이 288개인 날짜만 완전 적재일로 봅니다.
+- 학습에는 `prediction_issued_at` 날짜보다 이전인 완전 적재일만 사용합니다.
+- 대여소의 `first_valid_demand_date`는 완전 적재일의 유효한 행 중 `rental_count + return_count > 0`인 최초 날짜입니다. 특정 요일을 뜻하지 않습니다.
+- 과거 같은 요일·시간 평균 75%와 완전 적재된 7일 전 같은 시간 수요 25%를 혼합합니다.
+- 대여와 반납을 따로 판단하며, 해당 방향의 7일 전 수요가 5건 이상이면 혼합값 대신 7일 전 값을 사용합니다.
+- 프로필은 첫 유효 수요 관측일부터 최신 완전 학습일까지 최소 28일이고 같은 요일의 완전 적재일이 최소 4일일 때 정상입니다.
+- 완전 적재일에 대여소 활동 행이 없으면 해당 수요를 0으로 포함하지만, 미적재·불완전 날짜는 분모와 합계에서 제외합니다.
+
+상태 의미:
+
+| 상태 | 의미 |
+| --- | --- |
+| `PREDICTED_PROFILE` | 4주 프로필과 완전 적재된 7일 전 값이 모두 있음 |
+| `FALLBACK_PROFILE` | 7일 전 날짜가 없지만 4주 프로필이 있어 순수 프로필을 사용 |
+| `FALLBACK_SAME_WEEK` | 프로필 이력은 부족하지만 완전한 7일 전 값을 사용 |
+| `UNAVAILABLE_NEW_STATION` | 신규 대여소이며 프로필과 7일 전 값을 만들 수 없음 |
+| `UNAVAILABLE_SOURCE_DELAY` | 신규가 아니지만 원본 지연·불완전으로 입력을 만들 수 없음 |
+
+`training_data_end_at`은 해당 논리 실행에서 cutoff를 통과한 완전 적재일의 `MAX(demand_at)`이며 같은 실행의 모든 대여소 행에 동일합니다. 완전 적재일이 없으면 `NULL`입니다. v1은 날씨를 섞지 않으므로 `weather_forecast_issued_at`도 항상 `NULL`입니다.
+
+동일한 `(station_id, prediction_issued_at, forecast_at)`을 재실행하면 upsert합니다. 따라서 누락 원본을 backfill한 뒤 같은 논리 시각을 다시 계산하면 행을 추가하지 않고 fallback 상태와 예측값을 갱신합니다.
+
+```sql
+SELECT
+    station_id,
+    station_name,
+    prediction_issued_at,
+    forecast_at,
+    predicted_rental_count,
+    predicted_return_count,
+    predicted_net_bike_change,
+    prediction_status,
+    training_data_end_at
+FROM prediction.station_demand_hourly_forecast
+WHERE prediction_issued_at = :prediction_issued_at
+ORDER BY station_id;
+```
+
 ## 대표 분석 쿼리
 
 대여소별 시간대 수요:
@@ -178,6 +223,7 @@ LIMIT 100;
 
 ```powershell
 python -m src.quality.bike_trip_od_quality_check --date 2026-07-23
+python -m src.quality.hourly_demand_forecast_quality_check --prediction-issued-at 2026-08-10T09:00
 ```
 
-원본 중복, 음수 승객 수, 필수 ID 및 시간 결측, mart의 집계 차이와 `net_bike_change` 계산을 확인합니다.
+수요 원본은 중복, 음수 승객 수, 필수 ID 및 시간 결측, 하루 288개 `demand_at`, mart의 집계 차이와 `net_bike_change` 계산을 확인합니다. 시간당 예측은 serving 키 중복, 유효 대여소 커버리지, 상태별 NULL 규칙, 음수, net 계산, 360분 horizon과 v1 모델 계약을 확인합니다.

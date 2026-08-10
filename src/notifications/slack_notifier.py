@@ -7,6 +7,9 @@ import requests
 from dotenv import load_dotenv
 
 from src.monitoring.pipeline_summary import load_latest_pipeline_summary
+from src.monitoring.hourly_demand_forecast_summary import (
+    load_hourly_demand_forecast_summary,
+)
 
 
 def send_slack_message(text: str, webhook_url: str | None = None) -> bool:
@@ -48,6 +51,55 @@ def notify_airflow_basic_success(context: dict[str, Any]) -> None:
         return
 
     _send_safely(_build_basic_success_message(context))
+
+
+def notify_hourly_demand_forecast_success(context: dict[str, Any]) -> None:
+    if not _is_success_notification_enabled():
+        return
+
+    summary = load_hourly_demand_forecast_summary()
+    if summary is None:
+        _send_safely(_build_basic_success_message(context))
+        return
+    _send_safely(build_hourly_demand_forecast_success_message(summary))
+
+
+def build_hourly_demand_forecast_success_message(
+    summary: dict[str, Any],
+) -> str:
+    status_counts = summary.get("status_counts", {})
+    return "\n".join(
+        [
+            "[시간당 대여소 수요 예측 성공]",
+            f"table: {summary.get('table', 'unknown')}",
+            f"rows: {_format_number(summary.get('rows'))}",
+            (
+                "prediction_issued_at: "
+                f"{summary.get('prediction_issued_at', 'unknown')}"
+            ),
+            f"forecast_at: {summary.get('forecast_at', 'unknown')}",
+            (
+                "PREDICTED_PROFILE: "
+                f"{_format_number(status_counts.get('PREDICTED_PROFILE'))}"
+            ),
+            (
+                "FALLBACK_PROFILE: "
+                f"{_format_number(status_counts.get('FALLBACK_PROFILE'))}"
+            ),
+            (
+                "FALLBACK_SAME_WEEK: "
+                f"{_format_number(status_counts.get('FALLBACK_SAME_WEEK'))}"
+            ),
+            (
+                "UNAVAILABLE_NEW_STATION: "
+                f"{_format_number(status_counts.get('UNAVAILABLE_NEW_STATION'))}"
+            ),
+            (
+                "UNAVAILABLE_SOURCE_DELAY: "
+                f"{_format_number(status_counts.get('UNAVAILABLE_SOURCE_DELAY'))}"
+            ),
+        ]
+    )
 
 
 def _build_success_message(

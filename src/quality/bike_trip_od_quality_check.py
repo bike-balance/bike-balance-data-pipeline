@@ -30,6 +30,10 @@ def run_quality_checks(
             raw_count = _count_raw_rows(connection, source_file_date)
             staging_count = _count_staging_rows(connection, source_file_date)
             mart_count = _count_mart_rows(connection, source_file_date)
+            demand_time_count = _count_distinct_demand_times(
+                connection,
+                source_file_date,
+            )
             duplicate_count = _count_raw_duplicates(connection, source_file_date)
             unstaged_count = _count_raw_not_staged(connection, source_file_date)
             negative_count = _count_negative_passengers(connection, source_file_date)
@@ -44,6 +48,7 @@ def run_quality_checks(
         _expect_positive("raw has rows", raw_count),
         _expect_positive("staging has rows", staging_count),
         _expect_positive("mart has rows", mart_count),
+        _expect_equal("mart has 288 demand times", demand_time_count, 288),
         _expect_zero("raw duplicate source rows", duplicate_count),
         _expect_zero("raw rows not moved to staging", unstaged_count),
         _expect_zero("staging negative passenger counts", negative_count),
@@ -127,6 +132,19 @@ def _count_raw_duplicates(connection, source_file_date: date) -> int:
             GROUP BY source_file_name, source_row_number
             HAVING COUNT(*) > 1
         ) AS duplicates
+        """,
+        source_file_date,
+    )
+
+
+def _count_distinct_demand_times(connection, source_file_date: date) -> int:
+    return _scalar(
+        connection,
+        """
+        SELECT COUNT(DISTINCT demand_at)
+        FROM mart.station_demand_5min
+        WHERE demand_at >= CAST(:source_file_date AS DATE)
+          AND demand_at < CAST(:source_file_date AS DATE) + INTERVAL '1 day'
         """,
         source_file_date,
     )
@@ -263,6 +281,14 @@ def _expect_positive(name: str, value: int) -> QualityCheckResult:
 
 def _expect_zero(name: str, value: int) -> QualityCheckResult:
     return QualityCheckResult(name=name, passed=value == 0, message=f"value={value}")
+
+
+def _expect_equal(name: str, value: int, expected: int) -> QualityCheckResult:
+    return QualityCheckResult(
+        name=name,
+        passed=value == expected,
+        message=f"value={value}, expected={expected}",
+    )
 
 
 def _parse_date(value: str) -> date:

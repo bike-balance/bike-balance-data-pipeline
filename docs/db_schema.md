@@ -262,6 +262,101 @@ CREATE TABLE IF NOT EXISTS mart.seoul_weather_forecast_hourly (
 
 `forecast_issued_at`과 `forecast_at`은 모두 Asia/Seoul 기준 timezone 정보 없는 로컬 시각입니다. 파일셋의 UTC 시각은 적재 전에 Asia/Seoul로 변환합니다. 기본키에 두 시각을 모두 포함하므로 새 발표판이 과거 발표판을 덮어쓰지 않습니다.
 
+## prediction.station_demand_hourly_forecast
+
+대여소별 미래 한 시간의 대여·반납 수요 건수를 저장합니다. `forecast_at`은 예측 구간 시작 시각이며 v1은 `prediction_issued_at`으로부터 6시간 뒤, `prediction_horizon_minutes`는 360입니다.
+
+이 테이블의 값은 미래 대여 가능 자전거 수나 재배치 수량이 아닙니다. `predicted_net_bike_change`는 예상 반납 건수에서 예상 대여 건수를 뺀 값입니다.
+
+```sql
+CREATE TABLE IF NOT EXISTS prediction.station_demand_hourly_forecast (
+    id BIGSERIAL PRIMARY KEY,
+    station_id VARCHAR(50) NOT NULL,
+    station_name VARCHAR(200),
+    prediction_issued_at TIMESTAMP NOT NULL,
+    forecast_at TIMESTAMP NOT NULL,
+    prediction_horizon_minutes INTEGER NOT NULL CHECK (
+        prediction_horizon_minutes > 0
+    ),
+    predicted_rental_count NUMERIC(10, 2) CHECK (
+        predicted_rental_count IS NULL
+        OR predicted_rental_count >= 0
+    ),
+    predicted_return_count NUMERIC(10, 2) CHECK (
+        predicted_return_count IS NULL
+        OR predicted_return_count >= 0
+    ),
+    predicted_net_bike_change NUMERIC(10, 2)
+        GENERATED ALWAYS AS (
+            predicted_return_count - predicted_rental_count
+        ) STORED,
+    model_name VARCHAR(100) NOT NULL,
+    model_version VARCHAR(50) NOT NULL,
+    model_scope VARCHAR(40) NOT NULL CHECK (
+        model_scope IN ('ALL_KNOWN_STATIONS', 'TOP_200_STATIONS')
+    ),
+    prediction_status VARCHAR(40) NOT NULL CHECK (
+        prediction_status IN (
+            'PREDICTED_PROFILE',
+            'PREDICTED_FORECAST',
+            'FALLBACK_PROFILE',
+            'FALLBACK_SAME_WEEK',
+            'UNAVAILABLE_NEW_STATION',
+            'UNAVAILABLE_SOURCE_DELAY'
+        )
+    ),
+    status_reason TEXT,
+    training_data_end_at TIMESTAMP,
+    weather_forecast_issued_at TIMESTAMP,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_station_demand_hourly_forecast_time_order CHECK (
+        forecast_at > prediction_issued_at
+    ),
+    CONSTRAINT ck_station_demand_hourly_forecast_values_by_status CHECK (
+        (
+            prediction_status IN (
+                'UNAVAILABLE_NEW_STATION',
+                'UNAVAILABLE_SOURCE_DELAY'
+            )
+            AND predicted_rental_count IS NULL
+            AND predicted_return_count IS NULL
+        )
+        OR
+        (
+            prediction_status NOT IN (
+                'UNAVAILABLE_NEW_STATION',
+                'UNAVAILABLE_SOURCE_DELAY'
+            )
+            AND predicted_rental_count IS NOT NULL
+            AND predicted_return_count IS NOT NULL
+        )
+    ),
+    CONSTRAINT uq_station_demand_hourly_forecast UNIQUE (
+        station_id,
+        prediction_issued_at,
+        forecast_at
+    )
+);
+
+CREATE INDEX IF NOT EXISTS idx_station_demand_hourly_forecast_station_target
+    ON prediction.station_demand_hourly_forecast (
+        station_id,
+        forecast_at DESC
+    );
+
+CREATE INDEX IF NOT EXISTS idx_station_demand_hourly_forecast_issue_target
+    ON prediction.station_demand_hourly_forecast (
+        prediction_issued_at DESC,
+        forecast_at
+    );
+
+CREATE INDEX IF NOT EXISTS idx_station_demand_hourly_forecast_status
+    ON prediction.station_demand_hourly_forecast (prediction_status);
+```
+
+동일한 `(station_id, prediction_issued_at, forecast_at)`을 재실행하면 upsert로 갱신합니다. 따라서 원본 지연 데이터가 복구되어 fallback 상태가 정상 상태로 바뀌어도 행이 추가로 생기지 않습니다. `PREDICTED_FORECAST`는 향후 날씨 모델을 위한 허용 상태이며 v1에서는 생성하지 않습니다.
+
 ## prediction.station_demand_forecast
 
 대여소별 미래 대여 가능 자전거 수 예측 결과를 저장합니다.

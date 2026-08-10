@@ -70,6 +70,20 @@
 
 공식 원본: [기상청 API허브 동네예보 조회](https://apihub.kma.go.kr/apiList.do?apiMov=%ED%86%B5%EB%B3%B4%EB%AC%B8&seqApi=10&seqApiSub=286), [기상자료개방포털 단기예보 파일셋](https://data.kma.go.kr/data/rmt/rmtList.do?code=420&pgmNo=572)
 
+### 5. 시간당 대여소 수요 예측 v1
+
+```text
+mart.station_demand_5min + mart.latest_station_status
+  -> 시간 단위 수요와 과거 요일·시간 프로필 계산
+  -> prediction.station_demand_hourly_forecast
+```
+
+- Airflow 논리 실행 시각으로부터 6시간 뒤 한 시간 동안의 대여·반납 건수를 예측합니다.
+- 7일 전 같은 시간 수요 25%와 과거 같은 요일·시간 평균 75%를 혼합합니다. 방향별 7일 전 수요가 5건 이상이면 해당 방향은 7일 전 값을 그대로 사용합니다.
+- 완전 적재일은 서로 다른 `demand_at`이 288개인 날짜입니다. 미적재·불완전 날짜는 0으로 만들지 않고 학습에서 제외합니다.
+- 원본 지연이나 신규 대여소는 fallback 또는 unavailable 상태로 명시하며, 사용할 수 없는 예측값을 임의로 0으로 채우지 않습니다.
+- 이 결과는 **한 시간 동안 발생할 수요 건수**입니다. 미래 대여 가능 자전거 수, 거치율 또는 재배치 수량이 아닙니다.
+
 ## 주요 폴더
 
 ```text
@@ -77,12 +91,15 @@ src/
   collectors/   # 서울시 API와 ZIP 파일을 내려받는 코드
   transforms/   # 원본을 raw/staging 형태로 바꾸고 검증하는 코드
   loaders/      # PostgreSQL raw, staging, mart 적재 코드
+  predictors/   # 과거 수요로 시간당 예측을 계산하는 코드
+  monitoring/   # Airflow 성공 알림에 사용할 실행 요약 코드
   quality/      # 데이터 품질 점검 코드
   main.py       # 대여소 현재 상태 파이프라인 진입점
   trip_od_main.py # 대여/반납 수요 파이프라인 진입점
   weather_main.py # 서울 시간별 관측 날씨 파이프라인 진입점
   weather_forecast_main.py # 서울 시간별 예보 스냅샷 파이프라인 진입점
   weather_forecast_backfill_main.py # 과거 예보 월별 ZIP backfill 진입점
+  hourly_demand_forecast_main.py # 시간당 수요 예측 진입점
 dags/           # Airflow DAG
 sql/            # 스키마, 테이블, 품질 점검 SQL
 docs/           # 백엔드/분석/DB 협업 계약 문서
@@ -141,6 +158,7 @@ docker compose exec -T postgres psql -U <DB_USER> -d <DB_NAME> -f /docker-entryp
 docker compose exec -T postgres psql -U <DB_USER> -d <DB_NAME> -f /docker-entrypoint-initdb.d/009_expand_rack_rate_precision.sql
 docker compose exec -T postgres psql -U <DB_USER> -d <DB_NAME> -f /docker-entrypoint-initdb.d/010_create_seoul_weather_tables.sql
 docker compose exec -T postgres psql -U <DB_USER> -d <DB_NAME> -f /docker-entrypoint-initdb.d/011_create_seoul_weather_forecast_tables.sql
+docker compose exec -T postgres psql -U <DB_USER> -d <DB_NAME> -f /docker-entrypoint-initdb.d/012_create_station_demand_hourly_forecast.sql
 ```
 
 `<DB_USER>`, `<DB_NAME>`에는 개인 `.env`에 설정한 값을 넣습니다.
@@ -243,6 +261,16 @@ python -m src.weather_forecast_backfill_main --source-zip C:\path\to\2026-01.zip
 python -m src.weather_forecast_reprocess_main --start-issued-at 2026-01-01T11:00 --end-issued-at 2026-08-10T08:00
 ```
 
+### 시간당 대여소 수요 예측
+
+운영 실행은 Airflow 논리 시각을 정각으로 전달합니다. 아래 예시는 2026-08-10 09:00에 예측을 발행하고, 6시간 뒤인 15:00부터 16:00까지의 대여·반납 수요를 계산합니다.
+
+```powershell
+python -m src.hourly_demand_forecast_main --prediction-issued-at 2026-08-10T09:00
+```
+
+같은 논리 시각을 다시 실행하면 `(station_id, prediction_issued_at, forecast_at)` 기준으로 기존 행을 갱신합니다. 모델 상태나 이름이 달라져도 serving 행이 중복되지 않습니다.
+
 ## Airflow DAG
 
 | DAG | 실행 주기 | 역할 |
@@ -251,6 +279,7 @@ python -m src.weather_forecast_reprocess_main --start-issued-at 2026-01-01T11:00
 | `load_bike_trip_od` | 매일 03:00 | 실행일 기준 5일 전 5분 단위 대여/반납 수요 적재 |
 | `load_seoul_weather` | 매일 05:30 | 전날 서울 ASOS 시간별 관측 날씨 적재 |
 | `load_seoul_weather_forecast` | 매일 02:20부터 3시간마다 | 서울 단기예보 발표판 스냅샷 적재 |
+| `predict_station_demand_hourly` | 매시 정각 | 논리 시각 기준 6시간 뒤의 한 시간 대여·반납 수요 예측 |
 
 Airflow 컨테이너를 실행한 뒤 DAG를 unpause하면 됩니다. 수동 날짜 적재와 backfill은 위의 Python 명령으로 실행합니다.
 
@@ -262,6 +291,7 @@ python -m src.quality.bike_trip_od_quality_check --date 2026-07-23
 python -m src.quality.seoul_weather_quality_check --date 2026-03-01
 python -m src.quality.seoul_weather_forecast_quality_check --issued-at 2026-08-03T08:00
 python -m src.quality.seoul_weather_forecast_backfill_quality_check --start-issued-at 2026-01-01T11:00 --end-issued-at 2026-02-01T08:00
+python -m src.quality.hourly_demand_forecast_quality_check --prediction-issued-at 2026-08-10T09:00
 ```
 
 SQL로도 확인할 수 있습니다.
@@ -278,6 +308,8 @@ sql/checks/004_seoul_weather_forecast_quality_checks.sql
 날씨 점검은 24개 정각 관측의 누락, 중복, 습도 범위, 음수 강수량·풍속·신적설, raw에서 staging으로 이동하지 않은 행을 확인합니다. 자세한 출처와 필드 제약은 [날씨 데이터 출처](docs/weather_data_source.md)를 참고합니다.
 
 예보 점검은 발표판별 raw/staging/mart 건수, 카테고리 중복, 발표시각보다 이른 예보 대상, 값 범위, 강수·적설 원문 보존 여부를 확인합니다. 월별 backfill 점검은 적재 범위의 중복 키, 시각 범위, 7개 필수 항목과 선택 `POP`, 대상시각별 발표판 개수도 함께 확인합니다. 출처와 과거 자료 범위는 [예보 날씨 데이터 출처](docs/weather_forecast_data_source.md)를 참고합니다.
+
+시간당 수요 예측 점검은 현재 유효 대여소 대비 행 커버리지, serving 키 중복, 상태별 NULL 규칙, 음수 예측값, 순변화 계산, v1의 360분 horizon과 모델 계약을 확인합니다.
 
 ## 협업 문서
 
