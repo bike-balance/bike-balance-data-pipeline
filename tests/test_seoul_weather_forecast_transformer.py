@@ -56,6 +56,33 @@ class SeoulWeatherForecastTransformerTest(unittest.TestCase):
         self.assertIsNone(cleaned["numeric_value"])
         self.assertIsNone(cleaned["normalized_value_text"])
 
+    def test_accepts_numeric_fileset_precipitation_amount(self) -> None:
+        cleaned = self._transform_and_clean(
+            _source_item(category="PCP", value="1.500000")
+        )
+
+        self.assertEqual(cleaned["numeric_value"], 1.5)
+        self.assertTrue(cleaned["is_valid"])
+
+    def test_marks_fileset_missing_value_sentinel_invalid(self) -> None:
+        cleaned = self._transform_and_clean(
+            _source_item(category="TMP", value="-99.000000")
+        )
+
+        self.assertIsNone(cleaned["numeric_value"])
+        self.assertFalse(cleaned["is_valid"])
+        self.assertIn("missing-value sentinel", cleaned["validation_message"])
+        self.assertEqual(cleaned["forecast_value_raw"], "-99.000000")
+
+    def test_recognizes_fileset_float_missing_value_sentinel(self) -> None:
+        cleaned = self._transform_and_clean(
+            _source_item(category="SNO", value="-999.900024")
+        )
+
+        self.assertIsNone(cleaned["numeric_value"])
+        self.assertFalse(cleaned["is_valid"])
+        self.assertIn("missing-value sentinel", cleaned["validation_message"])
+
     def test_marks_past_forecast_target_invalid(self) -> None:
         cleaned = self._transform_and_clean(
             _source_item(forecast_time="0700")

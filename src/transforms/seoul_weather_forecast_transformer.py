@@ -40,6 +40,8 @@ EXPLICIT_NO_SNOWFALL = {
     "적설 없음",
 }
 EXACT_AMOUNT_PATTERN = re.compile(r"^(\d+(?:\.\d+)?)\s*(mm|cm)$", re.IGNORECASE)
+SOURCE_MISSING_SENTINELS = (-99.0, -999.0, -999.9)
+SOURCE_MISSING_TOLERANCE = 0.001
 
 
 def transform_seoul_weather_forecast_rows(
@@ -130,6 +132,7 @@ def build_cleaned_seoul_weather_forecast_row(
 
     return {
         "source_forecast_key": raw_row.get("source_forecast_key"),
+        "forecast_value_raw": forecast_value_raw,
         "forecast_issued_at": forecast_issued_at,
         "forecast_at": forecast_at,
         "grid_x": grid_x,
@@ -189,6 +192,8 @@ def _normalize_numeric_value(
     category: str | None,
     raw_value: str | None,
 ) -> float | None:
+    if _is_source_missing_sentinel(raw_value):
+        return None
     if category in NUMERIC_CATEGORIES:
         return _to_float(raw_value)
     if category == PRECIPITATION_CATEGORY:
@@ -211,9 +216,13 @@ def _parse_amount(
         return 0.0
 
     match = EXACT_AMOUNT_PATTERN.fullmatch(raw_value.strip())
-    if match is None or match.group(2).lower() != expected_unit:
+    if match is not None and match.group(2).lower() == expected_unit:
+        return float(match.group(1))
+
+    numeric_value = _to_float(raw_value)
+    if numeric_value is None or numeric_value < 0:
         return None
-    return float(match.group(1))
+    return numeric_value
 
 
 def _build_validation_messages(
@@ -253,7 +262,10 @@ def _build_validation_messages(
     }:
         messages.append("forecast value is missing")
 
-    if category in NUMERIC_CATEGORIES and forecast_value_raw is not None:
+    is_missing_sentinel = _is_source_missing_sentinel(forecast_value_raw)
+    if is_missing_sentinel:
+        messages.append("forecast value uses a source missing-value sentinel")
+    elif category in NUMERIC_CATEGORIES and forecast_value_raw is not None:
         if numeric_value is None:
             messages.append(f"{category} forecast value is not numeric")
     if category in {"POP", "REH"} and numeric_value is not None:
@@ -276,6 +288,16 @@ def _to_float(value: str | None) -> float | None:
         return float(Decimal(value.replace(",", "")))
     except (InvalidOperation, ValueError):
         return None
+
+
+def _is_source_missing_sentinel(value: str | None) -> bool:
+    numeric_value = _to_float(value)
+    if numeric_value is None:
+        return False
+    return any(
+        abs(numeric_value - sentinel) <= SOURCE_MISSING_TOLERANCE
+        for sentinel in SOURCE_MISSING_SENTINELS
+    )
 
 
 def _to_int(value: Any) -> int | None:

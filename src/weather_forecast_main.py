@@ -191,7 +191,7 @@ def _print_result(result: SeoulWeatherForecastRunResult) -> None:
     print(f"Forecast issued at: {result.forecast_issued_at.isoformat(sep=' ')}")
     print(f"Collected category rows: {result.collected_rows}")
     print(f"Raw inserted rows: {result.raw_inserted_rows}")
-    print(f"Staging inserted rows: {result.staging_inserted_rows}")
+    print(f"Staging inserted or updated rows: {result.staging_inserted_rows}")
     print(f"Mart forecast hours: {result.mart_rows}")
 
 

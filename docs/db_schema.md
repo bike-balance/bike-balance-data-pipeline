@@ -228,7 +228,7 @@ CREATE TABLE IF NOT EXISTS mart.seoul_weather_hourly (
 
 ## 서울 시간별 예보 날씨 테이블
 
-기상청 API허브의 서울 대표 격자 `60/127` 단기예보를 발표판별로 적재합니다. 기존 `mart.seoul_weather_hourly` 관측 계약은 변경하지 않습니다.
+기상청 API와 기상자료개방포털 파일셋의 서울 대표 격자 `60/127` 단기예보를 발표판별로 적재합니다. 운영 API는 새 발표판을 누적하고, 공식 월별 파일셋은 과거 발표판 backfill에 사용합니다. 기존 `mart.seoul_weather_hourly` 관측 계약은 변경하지 않습니다.
 
 | 단계 | 테이블 | 역할 |
 | --- | --- | --- |
@@ -260,7 +260,7 @@ CREATE TABLE IF NOT EXISTS mart.seoul_weather_forecast_hourly (
 );
 ```
 
-`forecast_issued_at`과 `forecast_at`은 모두 Asia/Seoul 기준 timezone 정보 없는 로컬 시각입니다. 기본키에 두 시각을 모두 포함하므로 새 발표판이 과거 발표판을 덮어쓰지 않습니다.
+`forecast_issued_at`과 `forecast_at`은 모두 Asia/Seoul 기준 timezone 정보 없는 로컬 시각입니다. 파일셋의 UTC 시각은 적재 전에 Asia/Seoul로 변환합니다. 기본키에 두 시각을 모두 포함하므로 새 발표판이 과거 발표판을 덮어쓰지 않습니다.
 
 ## prediction.station_demand_forecast
 

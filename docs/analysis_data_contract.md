@@ -118,6 +118,8 @@ LEFT JOIN mart.seoul_weather_hourly AS weather
 
 기본키는 `(grid_x, grid_y, forecast_issued_at, forecast_at)`입니다. 따라서 같은 `forecast_at`도 발표시각이 다르면 모두 보존됩니다.
 
+현재 이후 발표판은 Airflow가 API로 누적하고, 2026년 과거 발표판은 기상자료개방포털 월별 파일셋으로 backfill합니다. 파일셋의 UTC 시각은 Asia/Seoul로 변환되며, `TMP`, `SKY`, `PTY`, `POP`, `PCP`, `SNO`, `REH`, `WSD`를 사용합니다. 원본에 `POP`이 없는 과거 ZIP도 허용하므로 `precipitation_probability_pct`의 결측 여부는 분석 전에 확인합니다.
+
 운영 예측 또는 walk-forward 검증에서는 `prediction_issued_at` 이후에 발표된 예보를 사용하면 미래 정보 누출이 생깁니다. 아래처럼 예보 대상 시각별로 당시 사용 가능했던 최신 발표판 하나만 선택합니다.
 
 ```sql
@@ -134,6 +136,8 @@ ORDER BY
 ```
 
 강수량과 적설량의 결측 및 범위형 원문은 임의로 0이나 대표값으로 바꾸지 않습니다. `강수없음`, `적설없음`처럼 원본이 무강수·무적설을 명시한 경우만 `0.0`입니다.
+
+기상청 파일셋의 `-99`, `-999`, `-999.9` 계열 결측 코드는 staging에서 invalid로 기록되고 mart의 해당 날씨 변수는 `NULL`입니다. 분석 모델에서는 이 값을 실제 기온·습도·풍속이나 0으로 해석하지 않습니다.
 
 ## 대표 분석 쿼리
 

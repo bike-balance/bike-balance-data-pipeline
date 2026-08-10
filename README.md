@@ -56,7 +56,7 @@
 ### 4. 운영 예측용 서울 시간별 예보 날씨 파이프라인
 
 ```text
-기상청 API허브 동네예보 단기예보, 서울 격자 60/127
+기상청 단기예보 API와 과거 파일셋, 서울 격자 60/127
   -> raw.seoul_weather_forecast_snapshot
   -> staging.seoul_weather_forecast_cleaned
   -> mart.seoul_weather_forecast_hourly
@@ -64,10 +64,11 @@
 
 - `forecast_issued_at`은 기상청이 예보를 발표한 시각이고 `forecast_at`은 예보 대상 시각입니다.
 - 같은 예보 대상 시각도 발표판마다 별도 행으로 보존하여 과거 예보를 덮어쓰지 않습니다.
-- 공공데이터포털 단기예보 API는 시간 범위가 현재로 명시되어 있지만, 기상청 API허브는 단기예보를 2008년 10월 30일 17시부터 보유합니다.
+- 현재 이후의 발표판은 API로 계속 수집하고, 2026년 과거 발표판은 기상자료개방포털의 월별 파일셋 ZIP으로 backfill합니다.
+- 과거 파일의 UTC 발표시각은 적재 전에 Asia/Seoul 시각으로 변환합니다.
 - 강수량과 적설량의 범위형 원문은 숫자로 임의 변환하지 않고 원문을 보존하며, 숫자 컬럼은 `NULL`로 둡니다.
 
-공식 원본: [기상청 API허브 동네예보 조회](https://apihub.kma.go.kr/apiList.do?apiMov=4.+%EB%8F%99%EB%84%A4%EC%98%88%EB%B3%B4%28%EC%B4%88%EB%8B%A8%EA%B8%B0%EC%8B%A4%ED%99%A9%C2%B7%EC%B4%88%EB%8B%A8%EA%B8%B0%EC%98%88%EB%B3%B4%C2%B7%EB%8B%A8%EA%B8%B0%EC%98%88%EB%B3%B4%29+%EC%A1%B0%ED%9A%8C&seqApi=10&seqApiSub=286)
+공식 원본: [기상청 API허브 동네예보 조회](https://apihub.kma.go.kr/apiList.do?apiMov=%ED%86%B5%EB%B3%B4%EB%AC%B8&seqApi=10&seqApiSub=286), [기상자료개방포털 단기예보 파일셋](https://data.kma.go.kr/data/rmt/rmtList.do?code=420&pgmNo=572)
 
 ## 주요 폴더
 
@@ -81,6 +82,7 @@ src/
   trip_od_main.py # 대여/반납 수요 파이프라인 진입점
   weather_main.py # 서울 시간별 관측 날씨 파이프라인 진입점
   weather_forecast_main.py # 서울 시간별 예보 스냅샷 파이프라인 진입점
+  weather_forecast_backfill_main.py # 과거 예보 월별 ZIP backfill 진입점
 dags/           # Airflow DAG
 sql/            # 스키마, 테이블, 품질 점검 SQL
 docs/           # 백엔드/분석/DB 협업 계약 문서
@@ -220,15 +222,26 @@ python -m src.weather_main --start-date 2026-01-01 --end-date $weatherEndDate
 python -m src.weather_forecast_main
 ```
 
-특정 발표판 또는 공식 과거 발표판을 적재할 수 있습니다. 날짜 범위 방식은 각 날짜의 02, 05, 08, 11, 14, 17, 20, 23시 발표판을 순서대로 요청합니다.
+운영 API가 제공하는 최근 발표판은 발표시각을 지정해 다시 적재할 수 있습니다.
 
 ```powershell
 python -m src.weather_forecast_main --issued-at 2026-08-03T08:00
-python -m src.weather_forecast_main --date 2026-08-03
-python -m src.weather_forecast_main --start-date 2026-07-01 --end-date 2026-07-31
 ```
 
-과거 backfill은 기상청 API허브 인증키와 해당 API 활용신청이 있어야 합니다. 응답이 없는 발표판을 임의 생성하지 않습니다. 같은 발표판을 다시 실행하면 raw와 staging은 중복 삽입하지 않고 동일 mart 스냅샷만 갱신합니다.
+오래된 발표판은 기상자료개방포털에서 서울 격자 `60/127`의 `TMP`, `SKY`, `PTY`, `POP`, `PCP`, `SNO`, `REH`, `WSD` 항목을 월별 ZIP으로 내려받아 적재합니다. `POP`은 선택 항목이며 나머지 7개 항목은 필수입니다. 큰 기간을 한 번에 요청하면 빈 ZIP이 생성될 수 있으므로 한 달씩 내려받고, ZIP은 `data/`처럼 Git에서 제외된 경로에 보관합니다.
+
+```powershell
+python -m src.weather_forecast_backfill_main --source-zip C:\path\to\2026-01.zip
+python -m src.weather_forecast_backfill_main --source-zip C:\path\to\2026-01.zip C:\path\to\2026-02.zip
+```
+
+과거 파일 시각은 UTC이므로 코드에서 9시간을 더해 Asia/Seoul로 저장합니다. 같은 ZIP을 다시 실행하면 raw와 staging은 중복 삽입하지 않고, 같은 `(grid_x, grid_y, forecast_issued_at, forecast_at)` mart 행만 갱신합니다. 응답이 없던 발표판이나 결측값을 임의로 만들거나 0으로 채우지 않습니다.
+
+정제 규칙을 변경한 뒤 저장된 raw를 기준으로 staging과 mart를 다시 만들려면 아래 명령을 사용합니다. raw 원문은 변경하지 않습니다.
+
+```powershell
+python -m src.weather_forecast_reprocess_main --start-issued-at 2026-01-01T11:00 --end-issued-at 2026-08-10T08:00
+```
 
 ## Airflow DAG
 
@@ -248,6 +261,7 @@ python -m src.quality.bike_status_quality_check
 python -m src.quality.bike_trip_od_quality_check --date 2026-07-23
 python -m src.quality.seoul_weather_quality_check --date 2026-03-01
 python -m src.quality.seoul_weather_forecast_quality_check --issued-at 2026-08-03T08:00
+python -m src.quality.seoul_weather_forecast_backfill_quality_check --start-issued-at 2026-01-01T11:00 --end-issued-at 2026-02-01T08:00
 ```
 
 SQL로도 확인할 수 있습니다.
@@ -263,7 +277,7 @@ sql/checks/004_seoul_weather_forecast_quality_checks.sql
 
 날씨 점검은 24개 정각 관측의 누락, 중복, 습도 범위, 음수 강수량·풍속·신적설, raw에서 staging으로 이동하지 않은 행을 확인합니다. 자세한 출처와 필드 제약은 [날씨 데이터 출처](docs/weather_data_source.md)를 참고합니다.
 
-예보 점검은 발표판별 raw/staging/mart 건수, 카테고리 중복, 발표시각보다 이른 예보 대상, 값 범위, 강수·적설 원문 보존 여부를 확인합니다. 출처와 과거 자료 범위는 [예보 날씨 데이터 출처](docs/weather_forecast_data_source.md)를 참고합니다.
+예보 점검은 발표판별 raw/staging/mart 건수, 카테고리 중복, 발표시각보다 이른 예보 대상, 값 범위, 강수·적설 원문 보존 여부를 확인합니다. 월별 backfill 점검은 적재 범위의 중복 키, 시각 범위, 7개 필수 항목과 선택 `POP`, 대상시각별 발표판 개수도 함께 확인합니다. 출처와 과거 자료 범위는 [예보 날씨 데이터 출처](docs/weather_forecast_data_source.md)를 참고합니다.
 
 ## 협업 문서
 
